@@ -225,6 +225,20 @@ test('sub-phases: an item keeps its steps and the step that runs now; change mov
 [removed]
 })
 
+test('parent by id: a child that names its parent by id nests under it, and after by id waits on it', async ($, on) => {
+  await start($, on)
+  const patch = [
+    { op: 'add', id: 'wrap-up', phase: 1, name: 'Wrap up', status: 'now' },
+    { op: 'add', id: 'wrap-step-3', phase: 1, name: 'Remote off', status: 'done', parent: 'wrap-up' },
+[removed]
+  ]
+  expect((await send($, { project: 'P', phases: ['Build', 'Close'], phase: 1, patch })).deny).toBeUndefined()
+  const items = (await state($, 'summary')).items as { id?: string; parent: string | null; after: string | null }[]
+[removed]
+[removed]
+[removed]
+})
+
 test('repo: the Merge card reads git in the repository the agent names', async ($, on) => {
   const dirs: (string | undefined)[] = []
   watch(on)
