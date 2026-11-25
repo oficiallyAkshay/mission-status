@@ -235,6 +235,7 @@ test('parent by id: a child that names its parent by id nests under it, and afte
   expect((await send($, { project: 'P', phases: ['Build', 'Close'], phase: 1, patch })).deny).toBeUndefined()
   const items = (await state($, 'summary')).items as { id?: string; parent: string | null; after: string | null }[]
 [removed]
+  // Stored as the other item's id, so a rename of that item keeps its children and its waits.
 [removed]
 [removed]
 })
