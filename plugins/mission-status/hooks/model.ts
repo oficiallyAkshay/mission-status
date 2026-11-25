@@ -25,9 +25,6 @@ export const TEMPLATES: Record<string, string[]> = {
   writing: ['Outline', 'Draft', 'Review', 'Publish'],
   migration: ['Plan', 'Dry run', 'Migrate', 'Verify', 'Clean up'],
   'plan-review': ['Intake', 'Draft', 'Review waves', 'Your rows', 'Hand off'],
-[removed]
-[removed]
-[removed]
 }
 // The most sub-phases one item's line holds.
 export const MAX_SUB = 8
