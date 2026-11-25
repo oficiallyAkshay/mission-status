@@ -203,6 +203,28 @@ test('plan-review template: the built-in template sets the five plan-review stag
   expect((await state($, 'summary')).phases).toEqual(['Intake', 'Draft', 'Review waves', 'Your rows', 'Hand off'])
 })
 
+[removed]
+  await start($, on)
+[removed]
+  expect((await state($, 'summary')).phases).toEqual(['Discover', 'Judge', 'Curate', 'Guardrail', 'Route'])
+[removed]
+  expect((await state($, 'summary')).phases).toEqual(['Size', 'Origin', 'Lenses', 'Curate', 'Screen', 'File', 'Yield'])
+})
+
+test('sub-phases: an item keeps its steps and the step that runs now; change moves the step; a long list is refused', async ($, on) => {
+  await start($, on)
+  const deep = ['Size', 'Origin', 'Lenses', 'Curate', 'Screen', 'File', 'Yield']
+[removed]
+[removed]
+  expect(item.steps).toEqual(deep)
+  expect(item.step).toBe(2)
+[removed]
+[removed]
+  expect(item.steps).toEqual(deep)
+  expect(item.step).toBe(3)
+[removed]
+})
+
 test('repo: the Merge card reads git in the repository the agent names', async ($, on) => {
   const dirs: (string | undefined)[] = []
   watch(on)
