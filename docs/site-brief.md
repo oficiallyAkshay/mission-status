@@ -16,4 +16,5 @@
 | Type | The system sans (San Francisco on a Mac), one family, 800 for the headline. No web font to load. |
 | Proof | The demo runs the real drawing code. Every number on the page is from a sample session and is labelled "sample". |
 [removed]
+[removed]
 | States | No script: a still of the pane. Reduced motion: no auto-play, no scrolling chat; stages change only on click. |
