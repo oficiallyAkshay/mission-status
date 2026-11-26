@@ -93,11 +93,14 @@ export function blocks(els: Els, draw: Draw) {
 
   // Shimmer: names that run at the same time, side by side; while they run, a light band sweeps each from left to
   // right, a quarter second later for each name. Each name is sized to its letters, so the gaps match.
-  const Shimmer = (p: { id: string; names: readonly string[]; running: boolean }) =>
-    ChipRow({
+  // One clock reading for the row, so the names stay exactly a quarter second apart.
+  const Shimmer = (p: { id: string; names: readonly string[]; running: boolean }) => {
+    const now = Date.now()
+    return ChipRow({
       id: p.id,
-      children: p.names.map((name, j) => draw(stepPulseSvg(name, j, p.running, Date.now()), name, 16, `${p.id}-${j}`, pulseWidth(name))),
+      children: p.names.map((name, j) => draw(stepPulseSvg(name, j, p.running, now), name, 16, `${p.id}-${j}`, pulseWidth(name))),
     })
+  }
 
   // The + or − that opens and closes a card or an item; an empty cell where nothing opens.
   const Control = (p: { id: string; open: boolean; onPress?: () => void }) =>
