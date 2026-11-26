@@ -17,7 +17,7 @@ A Claude Code mod: a live progress pane beside the chat in the Claude desktop ap
 
 ## Checks
 
-- Run `scripts/check.sh` before a pull request; it is the only type-check, as CI cannot get the engine's types. It finds them beside a loaded dev copy, or set `CC_TYPES` to the engine's `claude-code.d.ts`. It fails on unused locals.
+- Run `scripts/check.sh` before a pull request; it is the only type-check, as CI cannot get the engine's types. It finds them beside a loaded dev copy, or in the dev-mods copy when `DEV_MODS` names the dev-mods session folder, or set `CC_TYPES` to the engine's `claude-code.d.ts`; with none found it fails and lists where it looked. It exits non-zero when any step fails; `bash tests/check.test.sh` tests that. It fails on unused locals.
 - `ui.find` ignores `alt` and `href`: use `findAll` and filter in the test.
 - Tests that advance many minutes of virtual time set `timeoutMs`.
 
