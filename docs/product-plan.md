@@ -4,7 +4,7 @@
 People who run long Claude Code sessions ask "where are we?" again and again, and get long text answers that are hard to skim and go stale at once.
 
 ## Outcome
-A person installs the pane with one command. In the Claude desktop app, every session with real work shows a live view (except during the 30-day measurement holdback below, which applies only to installs that gave metrics consent) of its progress beside the chat: the goal, the stages, what runs now, what gates each stage, the merge state, and the state of each subsession it started. Progress questions asked in text drop by half.
+A person installs the pane with one command. In the Claude desktop app, every session with real work shows a live view of its progress beside the chat: the goal, the stages, what runs now, what gates each stage, the merge state, and the state of each subsession it started.
 
 ## Owner rulings that fix scope (2026-11-24)
 Desktop app only (no terminal or VS Code view). Ten stage templates ship. The nine special type blocks and the subsessions below are not built. Onboarding has a WebGL shader background. No tickets. The only settings are auto-update (on or off) and saveTemplate (the agent saves a set of stages as a personal template). Dark and light themes. Public repository and marketplace, MIT. Metrics consent asked once in onboarding; PostHog Cloud US, one PostHog project, with product "mission-status".
@@ -19,7 +19,7 @@ Desktop app only (no terminal or VS Code view). Ten stage templates ship. The ni
 3. Core view: stage bar (a row of stage chips that wraps; nothing is measured), stage cards (status badge, circle spinner, MM:SS timer, the chat's own status words), gate lines with exit clauses, nested items with + and -, parallel stages, an Update button.
 [removed]
 4a. State machine (0.12.0): one pure function decides every status from facts (two ordered rule tables, checked over every input): running only while a turn, a helper or a child runs it; done only when its children and dependency are done; timers count running time only; the clock ticks only while something runs.
-4b. Step marker (0.12.0): after new tool calls, at most every 30 s, Haiku inside Claude Code proposes marks and new steps; a mark shows only when two calls agree, and the state machine still decides. Off with nonessential traffic off and in holdback sessions.
+4b. Step marker (0.12.0): after new tool calls, at most every 30 s, Haiku inside Claude Code proposes marks and new steps; a mark shows only when two calls agree, and the state machine still decides. Off with nonessential traffic off.
 5. Subsessions (NOT BUILT): each subsession has its own pane, with its own state, at its own level. In the parent's pane, each subsession is one card in the stage where the parent started it: its title, its current stage, its status words, its timer, and its state (running, waiting on the person, done, failed). A click on the card opens that subsession. The parent reads each child's state from a shared store on the machine. Each session's hooks (not the pane on screen) write their entry under the session id, atomically, with a heartbeat time. With no heartbeat for 60 s and no live session, the card shows "Stopped". The parent never sends child state itself.
 6. Onboarding at first run: a WebGL shader as the app background during onboarding only (still frames under Reduce Motion), a 15 second live demo made from the pane's own parts, the metrics consent choice.
 7. Metrics after consent only.
@@ -60,14 +60,15 @@ Status words and items update as small patches. Tests measure the tokens of each
 ## Success measures (first 30 days)
 | Measure | Definition | Target |
 |---|---|---|
-| Fewer progress asks | Prompts sorted as progress questions by a fixed, published, local word list, per real-work session. For the first 30 days after release, and only on installs that gave metrics consent, a random 1 in 10 real-work sessions is a holdback: no pane and no standing rule, so the agent behaves as without the pane. Installs that declined metrics never get a holdback. The holdback sessions form the comparison group. Event: `progress_ask` (yes or no, holdback yes or no) | 50% fewer than the holdback |
-| Adoption | Share of real-work sessions (by tool calls) outside the holdback that show a pane. Events: `session_real_work`, `pane_shown` | 80% |
+[removed]
+| Adoption | Share of real-work sessions (by tool calls) that show a pane. Events: `session_real_work`, `pane_shown` | 80% |
+| Usage | Installs (unique `distinct_id`; one install is one device), sessions that showed the pane (`pane_shown`), projects tracked (unique `project_id` per install, from `project_tracked`), pull requests tracked (unique `pr_id` per install, from `pr_tracked`) | followed, no target |
 | Accuracy | Share of agent updates whose current stage holds the open task-list step; the device computes it and sends yes or no. Event: `update_accuracy` | 90% |
 | Freshness | Share of stale reminders followed by an update within 3 steps. Events: `stale_reminder`, `update_after_reminder` | 90% |
 | Health | Render errors per 1,000 renders. Events: `render` (count), `render_error` (code) | under 1 |
 
 ## Done when
-A fresh Mac installs it from the public marketplace with one command; every real-work session outside the holdback shows the pane; all ten templates render in the owner's app (the nine type blocks and subsessions are not built) and pass his look check; a bad state keeps the last good view; one live test each passes for auto-update (an older install updates to a new release by itself and keeps its state), the compaction rule, the stale reminder, the held turn end, the auto-open at the 5th tool call, a crashed child (shows Stopped) and a cloud child (shows "state not available here"), with results reported as counts; an unknown app version falls back to plain text with a clear message; tests and a front-end review pass; the owner approves the public release.
+A fresh Mac installs it from the public marketplace with one command; every real-work session shows the pane; all ten templates render in the owner's app (the nine type blocks and subsessions are not built) and pass his look check; a bad state keeps the last good view; one live test each passes for auto-update (an older install updates to a new release by itself and keeps its state), the compaction rule, the stale reminder, the held turn end, the auto-open at the 5th tool call, a crashed child (shows Stopped) and a cloud child (shows "state not available here"), with results reported as counts; an unknown app version falls back to plain text with a clear message; tests and a front-end review pass; the owner approves the public release.
 
 ## Order
 Schema and triggers -> (types, subsessions, metrics, onboarding) in parallel -> (core polish, Merge card cases, light theme) in parallel -> packaging -> release checks. The name, brand and site run in their own session.
