@@ -19,7 +19,7 @@ Desktop app only (no terminal or VS Code view). Ten stage templates ship. The ni
 3. Core view: stage bar (a row of stage chips that wraps; nothing is measured), stage cards (status badge, circle spinner, MM:SS timer, the chat's own status words), gate lines with exit clauses, nested items with + and -, parallel stages, an Update button.
 [removed]
 4a. State machine (0.12.0): one pure function decides every status from facts (two ordered rule tables, checked over every input): running only while a turn, a helper or a child runs it; done only when its children and dependency are done; timers count running time only; the clock ticks only while something runs.
-4b. Step marker (0.12.0): after new tool calls, at most every 30 s, Haiku inside Claude Code proposes marks and new steps; a mark shows only when two calls agree, and the state machine still decides. Off with nonessential traffic off.
+4b. Step marker (0.12.0): 5 s after the last main-loop tool call and at each turn end (a confirming check 5 s after a new mark), Haiku inside Claude Code proposes marks and new steps; a mark shows only when two calls agree, and the state machine still decides. Off with nonessential traffic off and in headless sessions.
 5. Subsessions (NOT BUILT): each subsession has its own pane, with its own state, at its own level. In the parent's pane, each subsession is one card in the stage where the parent started it: its title, its current stage, its status words, its timer, and its state (running, waiting on the person, done, failed). A click on the card opens that subsession. The parent reads each child's state from a shared store on the machine. Each session's hooks (not the pane on screen) write their entry under the session id, atomically, with a heartbeat time. With no heartbeat for 60 s and no live session, the card shows "Stopped". The parent never sends child state itself.
 6. Onboarding at first run: a WebGL shader as the app background during onboarding only (still frames under Reduce Motion), a 15 second live demo made from the pane's own parts, the metrics consent choice.
 7. Metrics after consent only.
@@ -42,9 +42,9 @@ Terminal and VS Code views. Tickets and ticket readers. User settings beyond the
 | After each context compaction | Pane | Puts the standing rule back into the agent's context |
 | Task list changes, tool calls, turn start and end | Pane, no agent call | Items, status words, timers |
 | Every 5 s (helpers, then a settle of every status) / once a minute per open pull request, pane open or not | Pane, no agent call | Helpers, pull requests, CI |
-| After new tool calls, at most every 30 s | Marker (Haiku in Claude Code) | Marks and new steps, kept when two calls agree |
+| 5 s after the last tool call, and at each turn end | Marker (Haiku in Claude Code) | Marks and new steps, kept when two calls agree |
 | Stale: 10 minutes of tool calls, or 3 new task steps, with no agent update | Pane, only where the marker is off | Adds a one-line reminder to the agent's next step |
-| Every 2 minutes with no agent update, while items are in progress | Pane | Adds a check that names the items still in progress |
+| Every 2 minutes with no agent update, while items are in progress | Pane, only where the marker is off | Adds a check that names the items still in progress |
 | A turn ends while stale, or after work with no update | Pane, only where the marker is off | Holds the end of the turn once and asks the agent for an update; after 2 ignored reminders the pane shows "May be out of date" |
 | The person presses Update | Person | Asks the agent for a fresh full state |
 Status words and items update as small patches. Tests measure the tokens of each agent update and fail above 2,000 tokens for a 30-item state.
