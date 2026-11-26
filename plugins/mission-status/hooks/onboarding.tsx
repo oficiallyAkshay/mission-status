@@ -103,11 +103,12 @@ function stopDemo(): void {
   demoClock = null
 }
 
-// The Metrics step shows: the first time, the switch is on, so consent is 'yes' and the notice is recorded as shown.
-// Later visits keep the person's own choice.
+// The Metrics step shows: the first time, the notice is recorded as shown, and the switch starts on only when no choice
+// exists. A choice already made stands: a stored no (/pane-metrics off, here or in another session) or this session's.
 async function showMetrics($: EngineInterface): Promise<void> {
   if (!(await read($, noticeShown))) {
-    await setConsent($, 'yes')
+    if ((await $.store.get(CONSENT_KEY).catch(() => null)) === 'no') await update($, consent, () => 'no')
+    else if ((await read($, consent)) === null) await setConsent($, 'yes')
     await update($, noticeShown, () => true)
     await keep($, NOTICE_KEY, true)
   }

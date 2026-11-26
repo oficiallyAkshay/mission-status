@@ -176,6 +176,39 @@ test('metrics: showing step 2 writes consent yes and records that the notice was
   await ui.unmount()
 })
 
+// A stored no, kept before this session or typed in another session after it started, stays no through the Metrics step.
+const withStore = async ($: any, on: any, kept: Map<string, unknown>) => {
+  const stored: Record<string, unknown[]> = {}
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: kept.get(e.key) }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => (((stored[e.key] ??= []).push(e.value), kept.set(e.key, e.value)), { value: undefined }))
+  const log = await start($, on)
+  return { log, stored }
+}
+
+test('metrics: a stored no stays no after the Metrics step shows', async ($, on) => {
+  const kept = new Map<string, unknown>([['metricsConsent', 'no']])
+  const { log, stored } = await withStore($, on, kept)
+  const ui = await $.ui.mount({ ...WELCOME, surface: 'desktop' })
+  await ui.press({ key: 'next' })
+  expect(stored.metricsConsent).toBeUndefined()
+  expect(last(log, 'consent')).not.toBe('yes')
+  expect(stored.metricsNoticeShown?.at(-1)).toBe(true)
+  expect(await svgAlt(ui, /^Share anonymous usage: off$/)).toBeTruthy()
+  await ui.unmount()
+})
+
+test('metrics: a no typed in another session after this one started stays no after the Metrics step shows', async ($, on) => {
+  const kept = new Map<string, unknown>()
+  const { log, stored } = await withStore($, on, kept)
+  kept.set('metricsConsent', 'no')
+  const ui = await $.ui.mount({ ...WELCOME, surface: 'desktop' })
+  await ui.press({ key: 'next' })
+  expect(stored.metricsConsent).toBeUndefined()
+  expect(last(log, 'consent')).toBe('no')
+  expect(await svgAlt(ui, /^Share anonymous usage: off$/)).toBeTruthy()
+  await ui.unmount()
+})
+
 test('metrics: turning the switch off writes no at once, and on again writes yes', async ($, on) => {
   const { ui, log } = await toMetrics($, on)
   await ui.press({ key: 'share' })
