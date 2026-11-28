@@ -94,7 +94,7 @@ const TOOK = [214, 388, 162, 301, 245, 190, 276]
 // Draws the pane the way the mod draws it (hooks/view.tsx): the title, the goal, the stage bar, then the flow. A done
 // stage folds to one line with its met gate and its time; the current stage is a card with the accent border, its
 // links, its items as a tree and a running helper; a later stage is a dim card; each open card has its gate under it.
-function paneHtml({ mission, phase, done, now, act, starts, extraStage = -1, itemStates = null }) {
+function paneHtml({ mission, phase, done, now, act, starts, itemStates = null }) {
   const n = mission.stages.length
   const st = k => done || k < phase ? 'done' : k === phase ? 'now' : 'next'
   const tips = mission.stages.map((name, k) => `${name}: ${st(k) === 'done' ? 'Done' : st(k) === 'now' ? 'In progress' : 'Not started'}. Gate: ${mission.exits[k] ?? ''}`)
@@ -121,7 +121,7 @@ function paneHtml({ mission, phase, done, now, act, starts, extraStage = -1, ite
       if (act) body += `<div class="strip">${dark(stripSvg({ title: mission.helper ?? 'Check the tests cover it', detail: 'Haiku', state: 'running', time: `${Math.floor(((now - starts[k]) / 1000) % 60)}s` }))}</div>`
     }
     const chev = s === 'now' ? '−' : ''
-    const card = `<div class="card ${s}${k === extraStage ? ' added enter' : ''}"><div class="card-row"><span class="badge">${dark(badgeSvg(s, now, 16))}</span>` +
+    const card = `<div class="card ${s}"><div class="card-row"><span class="badge">${dark(badgeSvg(s, now, 16))}</span>` +
       `<span class="card-name">${esc(name)}</span><span class="card-time">${t}</span><span class="chev">${chev}</span></div>${body}</div>`
     const exit = mission.exits[k] ? `<div class="p-exit">${dark(exitSvg(mission.exits[k], isLast, false))}</div>` : '<div class="p-gap"></div>'
     return `<div class="flow" data-k="${k}">${card}${exit}</div>`
@@ -222,13 +222,12 @@ function pick(m) {
   heroReset()
   swap()
 }
-function swap(kind = 'swap') {
+function swap() {
   const p = $('pane')
-  p.classList.remove('swap', 'drop'); void p.offsetWidth; p.classList.add(kind)
-  const step = kind === 'drop' ? 0.14 : 0.045
-  p.querySelectorAll('.card, .p-exit, .p-gap').forEach((el, i) => { el.style.animationDelay = `${i * step}s` })
-  clearTimeout(swap.t); swap.t = setTimeout(() => p.classList.remove(kind), kind === 'drop' ? 2600 : 1400)
-  heroHold = Date.now() + (kind === 'drop' ? 2600 : 1400)
+  p.classList.remove('swap'); void p.offsetWidth; p.classList.add('swap')
+  p.querySelectorAll('.card, .p-exit, .p-gap').forEach((el, i) => { el.style.animationDelay = `${i * 0.045}s` })
+  clearTimeout(swap.t); swap.t = setTimeout(() => p.classList.remove('swap'), 1400)
+  heroHold = Date.now() + 1400
 }
 let heroHold = 0
 
@@ -288,7 +287,6 @@ function chatLine() {
 }
 function line(text, kind) {
   const p = document.createElement('p')
-  if (kind === 1) p.className = 'tool'
   if (kind === 2) p.className = 'user'
   p.textContent = text
   return p
@@ -511,20 +509,9 @@ async function repoNumbers() {
 }
 repoNumbers()
 
-// The end: copy both install commands, fit the wordmark to the page width, and ease the closing parts in.
+// The end: fit the wordmark to the page width, and ease the closing parts in.
 function theEnd() {
-  const copy = $('end-copy'), note = $('end-note'), end = document.querySelector('.tex-end')
-  const text = '/plugin marketplace add oficiallyAkshay/mission-status\n/plugin install mission-status@mission-status'
-  let tm = 0
-  if (copy) copy.addEventListener('click', async () => {
-    let ok = false
-    try { await navigator.clipboard.writeText(text); ok = true } catch {}
-    if (!ok) { const r = document.createRange(); r.selectNodeContents($('end-cmd')); const s = getSelection(); s.removeAllRanges(); s.addRange(r) }
-    copy.textContent = ok ? 'Copied' : 'Select and copy'
-    copy.classList.toggle('done', ok)
-    note.textContent = ok ? 'Copied. Paste it into Claude Code.' : 'The text is selected. Copy it with the keyboard.'
-    clearTimeout(tm); tm = setTimeout(() => { copy.textContent = 'Copy'; copy.classList.remove('done') }, 2400)
-  })
+  const end = document.querySelector('.tex-end')
   const word = document.querySelector('.foot-word span'), fit = () => {
     word.style.fontSize = '100px'
     const box = word.parentElement, cs = getComputedStyle(box), room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
