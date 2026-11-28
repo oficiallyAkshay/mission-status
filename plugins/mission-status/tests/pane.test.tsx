@@ -604,6 +604,7 @@ test('a background shell job shows in the Watching section while it runs, and st
 })
 
 test('Watching shows the watch items the merge took off the cards: a watch-named checklist step, and a watch item whose step is done as ended', async ($, on) => {
+  on('tool.call', { tool: 'mcp__ccd_turn__update_plan' }, () => ({ result: 'ok' }))
   await start($, on)
   await send($, {
     project: 'P',
