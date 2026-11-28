@@ -28,9 +28,14 @@ export const NO_FACTS: Facts = { turnOpen: false, waiting: false, helpersRunning
 export const itemKey = (x: Item) => `item-${x.phase}-${x.id ?? idOf(x.name)}`
 export const stageKey = (k: number) => `stage-${k}`
 
+// The card items of the merge (mergeAll).
+export const mergeItems = (s: NonNullable<Summary>, steps: Task[], facts: Facts): Item[] => mergeAll(s, steps, facts).cards
+
 // The one merge: the agent's items, with the facts that close them (a merged pull request, a bound task step), plus
 // the task-list steps for stages the agent leaves empty (and any step in progress), plus the marker's newer marks.
-export function mergeItems(s: NonNullable<Summary>, steps: Task[], facts: Facts): Item[] {
+// cards: the items the stage cards draw. watches: the watch items the merge took off the cards, with their merged
+// status, for the Watching section.
+export function mergeAll(s: NonNullable<Summary>, steps: Task[], facts: Facts): { cards: Item[]; watches: Item[] } {
   // One tree: every task-list step is bound to at most one item, so the chat's checklist and the pane name each piece of
   // work once. A bound step draws no row of its own; its item takes its status.
   const bindings = bindSteps(s.items, steps)
@@ -56,7 +61,8 @@ export function mergeItems(s: NonNullable<Summary>, steps: Task[], facts: Facts)
     .map(t => ({ id: `task:${idOf(t.name)}`, phase: t.phase, name: cap(t.name), status: t.status, after: null, parent: null, when: null, since: t.since ?? null, doneAt: t.doneAt ?? null, seenAt: t.seenAt ?? null }) as Item)
   // A watch item (watching or waiting, not work) leaves the cards: the Watching section shows it (watches.ts).
   const merged = interleave(items, fromSteps)
-  return merged.filter(x => !isWatchItem(x, merged))
+  const watch = new Set(merged.filter(x => isWatchItem(x, merged)))
+  return { cards: merged.filter(x => !watch.has(x)), watches: [...watch] }
 }
 
 // One list in the work's order: the agent's items keep the order it sent; each task-list step goes among them by time.
