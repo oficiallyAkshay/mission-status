@@ -1,0 +1,9 @@
+<!doctype html><meta charset=utf-8><title>Local file probe</title>
+<!-- Throwaway probe (2026-11-26). Served from 127.0.0.1 beside a state.js that a loop rewrote every 0.5 s with
+     onState({seq, t}). The page loads state.js every 250 ms and records the lag. Result: p50 119 ms, p95 299 ms. -->
+<body style="font:14px system-ui"><div id=o>waiting</div><pre id=l></pre>
+<script>
+window.__lat=[];let last=0;
+window.onState=s=>{if(s.seq===last)return;last=s.seq;const now=Date.now();__lat.push(now-s.t);document.getElementById('o').textContent='seq '+s.seq+' lag '+(now-s.t)+' ms'};
+setInterval(()=>{const sc=document.createElement('script');sc.src='state.js?'+Date.now();sc.onload=sc.onerror=()=>sc.remove();document.head.append(sc)},250);
+</script>
