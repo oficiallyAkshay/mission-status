@@ -3,6 +3,8 @@ import { accountHash } from '../hooks/onboarding'
 import { CONSENT_LINE, DEMO_MS, demoFrame, STILL_SVG, WELCOME_LINE } from '../hooks/onboarding-art'
 import { CHECK_EVERY_MS, isNewer, RELEASES_URL, releaseVersion, RELOAD_LIMIT_MS } from '../hooks/update'
 import { MANUAL_COMMAND, updateText } from '../hooks/update-line'
+import { CONSENT_KEY } from '../hooks/metrics'
+import { TEMPLATES_KEY } from '../hooks/model'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -623,5 +625,157 @@ test('a headless session gets no rule, no reminder, no model call and no metrics
   expect(contexts.some(x => x.includes('Mission status pane'))).toBe(false)
   expect(model).toBe(0)
   expect(fetched).toBe(0)
+})
+}
+
+// ---- saved panes: runs nobody watches, archives and the store's limits
+{
+const SLOT = 'pane-test-session-0100'
+const SAVED = {
+  summary: { project: 'Saved work', phases: ['Plan', 'Build'], phase: 1, stage: 'build', items: [{ id: 'a', phase: 1, name: 'Write the code', status: 'now', after: null, parent: null, when: null }] },
+  tasks: [],
+  at: 1,
+}
+const ARCHIVE = 'mcp__ccd_session_mgmt__archive_session'
+const old = (at: number, goalLine = '') => ({ summary: { project: 'Old', phases: ['Plan'], phase: 0, items: [], goalLine }, tasks: [], at })
+const padded = (prefix: string, k: number) => `pane-${prefix}-${String(k).padStart(3, '0')}`
+const panes = (kept: Map<string, unknown>) => [...kept.keys()].filter(k => k.startsWith('pane-'))
+const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
+const savedOf = (kept: Map<string, unknown>) => kept.get(SLOT) as { summary?: { project?: string; items?: { status?: string }[] } } | undefined
+
+type Boot = { interactive?: boolean; kept?: Record<string, unknown>; refuse?: (key: string) => boolean; archive?: () => unknown }
+const boot = async ($: any, on: any, o: Boot = {}) => {
+  const kept = new Map<string, unknown>(Object.entries(o.kept ?? {}))
+  const clocks: number[] = []
+  const opened: string[] = []
+  // The desktop app starts its sessions headless with no surface, then attaches one.
+  const surfaces: string[] = o.interactive === false ? [] : ['desktop']
+  // The plugin store, which refuses a write that takes it past 4 MiB of JSON text in all, as the engine's does.
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: kept.get(e.key) }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => {
+    const after = new Map(kept).set(e.key, JSON.parse(JSON.stringify(e.value)))
+    if (o.refuse?.(e.key) === true || JSON.stringify(Object.fromEntries(after)).length > 4 * 1024 * 1024) return { deny: 'the store refused the write' }
+    kept.set(e.key, after.get(e.key))
+    return { value: undefined }
+  })
+  on('store.delete', (_: unknown, e: { key: string }) => (kept.delete(e.key), { value: undefined }))
+  on('store.keys', () => ({ value: [...kept.keys()] }))
+  // The pane's 1 s and 5 s clocks, counted above the mock clock.
+  on('clock.every', { ms: [1000, 5000] }, (_: unknown, e: { ms: number }, next: any) => (clocks.push(e.ms), next(e)))
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.env(on, { HOME: '/home/u' })
+  // An earlier run finished the onboarding, so its demo clock never starts.
+  on('state.get', { plugin: 'mission-status', key: 'onboarded' }, () => ({ value: { value: true, version: 1 } }))
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'x' } }))
+  on('ui.open', (_: unknown, e: { id: string }) => (opened.push(e.id), { value: { isPlaced: true } }))
+  on('session.surfaces', () => ({ value: [...surfaces] }))
+  on('agent.list', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.info', () => ({ value: { transcriptPath: '/x/projects/p/test-session-0100.jsonl' } }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.messages', () => ({ value: [] }))
+  on('model.complete', () => ({ value: { isAnswered: false, reason: 'aborted' } }))
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '' } }))
+  on('tool.call', (_: unknown, e: { tool: string }) => (e.tool === ARCHIVE && o.archive !== undefined ? o.archive() : { result: 'ok' }))
+  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  on('prompt.compose', () => ({ sections: [] }))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('session.attach', (_: unknown, e: { clientId: string; surface: string }) => (surfaces.push(e.surface), { clientId: e.clientId }))
+  on('session.end', (_: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  const isInteractive = o.interactive !== false
+  await $.session.start({ cwd: '/', surface: isInteractive ? 'desktop' : null, isInteractive })
+  return { kept, clocks, opened, clock }
+}
+
+test('a headless run starts no pane clock and saves no pane; a desktop attach starts one set of clocks, restores the saved pane and saves changes', async ($, on) => {
+  const w = await boot($, on, { interactive: false, kept: { [SLOT]: SAVED } })
+  // Past the 5th call, where the pane builds and opens a state by itself in a session a person sees.
+  for (let k = 0; k < 8; k++) await $.tool.call({ tool: 'Read', file_path: '/a' } as never)
+  await w.clock.advance(6_000)
+  expect(w.clocks).toEqual([])
+  expect(w.opened).not.toContain('progress')
+  expect(panes(w.kept)).toEqual([SLOT])
+  expect(w.kept.get(SLOT)).toEqual(SAVED)
+  // The app attaches, twice: one set of clocks, and the saved pane comes back.
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:second' })
+  expect(w.clocks).toEqual([1000, 5000])
+  expect(w.opened).toContain('progress')
+  await send($, { patch: [{ op: 'change', id: 'a', status: 'done' }] })
+  expect(savedOf(w.kept)?.summary?.items?.[0]?.status).toBe('done')
+})
+
+test('archive: archiving its own session removes the saved pane, and nothing saves it again until the person writes', async ($, on) => {
+  const w = await boot($, on, { kept: { [SLOT]: SAVED }, archive: () => ({ result: 'archived' }) })
+  await $.tool.call({ tool: ARCHIVE, session_id: 'self' } as never)
+  expect(w.kept.has(SLOT)).toBe(false)
+  // A change, a tool call, a task notification and the 5 s clock save nothing.
+  await send($, { patch: [{ op: 'change', id: 'a', status: 'done' }] })
+  await $.tool.call({ tool: 'Read', file_path: '/a' } as never)
+  await $.prompt.submit({ text: '<task-notification><task-id>bjob0001</task-id><status>completed</status></task-notification>' } as never)
+  await w.clock.advance(6_000)
+  expect(w.kept.has(SLOT)).toBe(false)
+  // A message from the person restores the session: its pane is saved again.
+  await $.prompt.submit({ text: 'Carry on' } as never)
+  expect(savedOf(w.kept)?.summary?.items?.[0]?.status).toBe('done')
+})
+
+test('archive: a refused or failed archive, an archive of another session and an ordinary end keep the saved pane', async ($, on) => {
+  const answers: unknown[] = [{ deny: 'The person declined.' }, { result: 'Archive failed', text: 'Archive failed', isError: true }]
+  const w = await boot($, on, { kept: { [SLOT]: SAVED }, archive: () => answers.shift() ?? { result: 'archived' } })
+  for (let k = 0; k < 2; k++) {
+    await $.tool.call({ tool: ARCHIVE, session_id: 'self' } as never).catch(() => undefined)
+    expect(w.kept.has(SLOT)).toBe(true)
+  }
+  await $.tool.call({ tool: ARCHIVE, session_id: 'another-session' } as never)
+  expect(w.kept.has(SLOT)).toBe(true)
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } } as never)
+  expect(w.kept.has(SLOT)).toBe(true)
+  // The pane still saves its changes.
+  await send($, { patch: [{ op: 'change', id: 'a', status: 'done' }] })
+  expect(savedOf(w.kept)?.summary?.items?.[0]?.status).toBe('done')
+})
+
+test('saved panes: 100 are kept, and the 101st removes only the oldest, also when the old saved list misses some', async ($, on) => {
+  const kept: Record<string, unknown> = { savedPanes: [padded('old', 0), padded('old', 1)] }
+  for (let k = 0; k < 99; k++) kept[padded('old', k)] = old(k + 1)
+  const w = await boot($, on, { kept })
+  await send($, { project: 'Hundred', phases: ['Plan', 'Build'], phase: 1 })
+  expect(panes(w.kept).length).toBe(100)
+  expect(savedOf(w.kept)?.summary?.project).toBe('Hundred')
+  // Another session saves a newer pane: the next save here makes 101.
+  w.kept.set('pane-other-session', old(Date.now() + 60_000))
+  await send($, { project: 'Hundred and one', phases: ['Plan', 'Build'], phase: 1 })
+  expect(panes(w.kept).length).toBe(100)
+  expect(w.kept.has(padded('old', 0))).toBe(false)
+  expect(w.kept.has(padded('old', 1))).toBe(true)
+  expect(w.kept.has('pane-other-session')).toBe(true)
+  expect(savedOf(w.kept)?.summary?.project).toBe('Hundred and one')
+})
+
+test('saved panes: with full-size panes the oldest go first, and the pane, a template and the metrics choice still save', async ($, on) => {
+  const kept: Record<string, unknown> = {}
+  for (let k = 0; k < 92; k++) kept[padded('big', k)] = old(k + 1, 'x'.repeat(44_000))
+  const w = await boot($, on, { kept })
+  await send($, { project: 'Full store', phases: ['Plan', 'Build'], phase: 1, saveTemplate: 'mine' })
+  await $.command.run({ command: 'pane-metrics', args: 'off' } as never)
+  expect(savedOf(w.kept)?.summary?.project).toBe('Full store')
+  expect((w.kept.get(TEMPLATES_KEY) as Record<string, unknown> | undefined)?.mine).toEqual(['Plan', 'Build'])
+  expect(w.kept.get(CONSENT_KEY)).toBe('no')
+  expect(w.kept.has(padded('big', 0))).toBe(false)
+  expect(w.kept.has(padded('big', 91))).toBe(true)
+  expect(JSON.stringify(panes(w.kept).map(k => w.kept.get(k))).length <= 2 * 1024 * 1024).toBe(true)
+})
+
+test('saved panes: a pane write the store refused is saved at a later settle', async ($, on) => {
+  let refusals = 1
+  const w = await boot($, on, { refuse: key => key === SLOT && refusals-- > 0 })
+  await send($, { project: 'Refused once', phases: ['Plan', 'Build'], phase: 1 })
+  // A settle with nothing new to show: the wrap-up of an empty task list.
+  await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up' } as never)
+  expect(refusals <= 0).toBe(true)
+  expect(savedOf(w.kept)?.summary?.project).toBe('Refused once')
 })
 }

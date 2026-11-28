@@ -399,15 +399,15 @@ export function registerMetrics(on: On): void {
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
   // The desktop app starts its sessions as an SDK host does (not interactive, no surface), then attaches: a surface that
-  // attaches means a person sees the session, so it is not headless.
+  // attaches means a person sees the session, so it is not headless. Cleared before the other attach hooks run, so the
+  // pane's own attach hook (register.tsx) starts its clocks and restore as for a session a person sees.
   on('session.attach', { clientId: ANY }, async ($, e, next) => {
-    const result = await next(e)
     await quiet(async () => {
       if (!(await read($, headlessAtom))) return
       await update($, headlessAtom, () => false)
       disabled = Boolean(await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'))
     })
-    return result
+    return next(e)
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
   // Counted after the call: an update the pane refused is not an update.
