@@ -63,7 +63,8 @@ async function start(
     if (opts.prs === undefined) return ok('', 1)
     if (a[0] === 'gh' && a[2] === 'list') return ok('[]')
     if (a[0] === 'gh' && a[2] === 'view') {
-      const got = opts.prs[String(a[3])]
+      // By owner/name#number when the read names a repository, else by number.
+      const got = opts.prs[`${a[a.indexOf('-R') + 1]}#${a[3]}`] ?? opts.prs[String(a[3])]
       return got === undefined ? ok('', 1) : ok(JSON.stringify(got))
     }
     if (a[1] === 'rev-parse' && a[2] === '--show-toplevel') return ok('/Users/someone/private-repo\n')
@@ -86,7 +87,7 @@ async function start(
     return { value: { status: 200, ok: true, headers: {}, text: '{"status":1}' } }
   })
   // A Bash call that creates a pull request answers with its link, as gh pr create prints it.
-  on('tool.call', (_: unknown, e: { command?: string; pr?: number }) => ({ result: e.pr === undefined ? 'ok' : `https://github.com/someone/private-repo/pull/${e.pr}\n` }))
+  on('tool.call', (_: unknown, e: { command?: string; pr?: number; repo?: string }) => ({ result: e.pr === undefined ? 'ok' : `https://github.com/${e.repo ?? 'someone/private-repo'}/pull/${e.pr}\n` }))
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
@@ -106,7 +107,7 @@ const work = async ($: any, n: number) => {
 const events = (w: World) => w.bodies.flatMap(b => b.batch)
 const named = (w: World, name: string) => events(w).filter(x => x.event === name)
 const minute = (w: World) => w.clock.advance(FLUSH_MS + 1)
-const pr = (number: number) => ({ number, state: 'OPEN', url: `https://github.com/someone/private-repo/pull/${number}`, title: `Secret pull request ${number}`, isDraft: false, mergeStateStatus: 'CLEAN', statusCheckRollup: [], mergedAt: null, headRefName: 'feature/login-redesign' })
+const pr = (number: number, repo = 'someone/private-repo') => ({ number, state: 'OPEN', url: `https://github.com/${repo}/pull/${number}`, title: `Secret pull request ${number}`, isDraft: false, mergeStateStatus: 'CLEAN', statusCheckRollup: [], mergedAt: null, headRefName: 'feature/login-redesign' })
 const consented = { [CONSENT_KEY]: 'yes', [NOTICE_KEY]: true }
 
 // Consent and the off switch: on by default, but nothing is sent until the notice has shown once
@@ -411,6 +412,23 @@ test('pr_tracked: once per pull request the pane reads in a session, as a scramb
   expect(ids[0] === ids[1]).toBe(false)
   const wire = JSON.stringify(w.bodies)
   for (const secret of ['pull/4', 'Secret pull request', 'private-repo']) expect(wire.includes(secret)).toBe(false)
+})
+
+test('pr_tracked: two pull requests with the same number in two repositories each count once', async ($, on) => {
+  const prs = { 'someone/private-repo#7': pr(7), 'someone/other-lib#7': pr(7, 'someone/other-lib') }
+  const w = await start($, on, { store: consented, prs })
+  await work($, 5)
+  await tool($, 'Bash', { command: 'gh pr create --fill', pr: 7 })
+  await w.clock.advance(2 * 60_000)
+  await tool($, 'Bash', { command: 'gh pr create --fill', pr: 7, repo: 'someone/other-lib' })
+  await w.clock.advance(2 * 60_000)
+  // Later sends read both again: neither counts a second time.
+  await tool($, 'Bash', { command: 'gh pr create --fill', pr: 7 })
+  await w.clock.advance(2 * 60_000)
+  await minute(w)
+  const ids = named(w, 'pr_tracked').map(x => String(x.properties.pr_id))
+  expect(ids.length).toBe(2)
+  expect(ids[0] === ids[1]).toBe(false)
 })
 
 // Batching
