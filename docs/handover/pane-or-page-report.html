@@ -1,0 +1,242 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Pane or Live Page</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; wide tables scroll inside their own box. */
+:root{
+  --bg:#f5f6f4;--surface:#ffffff;--fg:#1d2320;--mute:#5c6862;--line:#d9dfdb;
+  --good:#1e7a4f;--warn:#9a6a00;--bad:#b23a32;--accent:#2d5d8a;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121614;--surface:#1a1f1c;--fg:#e4e9e6;--mute:#9aa6a0;--line:#2b332f;--good:#5cc893;--warn:#e0b54a;--bad:#f07a70;--accent:#7fb0e0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121614;--surface:#1a1f1c;--fg:#e4e9e6;--mute:#9aa6a0;--line:#2b332f;--good:#5cc893;--warn:#e0b54a;--bad:#f07a70;--accent:#7fb0e0;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--sans);padding-block:28px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1040px;margin:0 auto;display:grid;gap:28px}
+h1{font-size:26px;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:17px;font-weight:600;margin:0 0 10px;text-wrap:balance}
+p{margin:0;max-width:72ch}
+.lede{color:var(--mute)}
+.label{font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:16px 18px;min-width:0}
+.rec{border-left:3px solid var(--accent)}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:13.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+td:first-child{font-weight:500;width:17%}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.chip{display:inline-block;font:500 11px var(--mono);padding:1px 6px;border-radius:3px;border:1px solid currentColor;margin-right:6px;white-space:nowrap}
+.y{color:var(--good)}.p{color:var(--warn)}.n{color:var(--bad)}
+pre{font:12.5px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:12px;overflow-x:auto;margin:8px 0 0}
+ul{margin:6px 0 0;padding-left:20px}li{margin:3px 0}
+a{color:var(--accent)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+</style>
+<main>
+<header style="display:grid;gap:8px">
+  <span class="label">mission-status · host decision · probes run 2026-11-26</span>
+  <h1>Should the progress view stay a desktop pane, or become a live HTML page?</h1>
+  <p class="lede">Three hosts measured against the owner's five-point bar. Every cell is a probe result from this session or a named source; "unverified" marks the rest.</p>
+</header>
+
+<section class="box rec">
+  <span class="label">Recommendation</span>
+  <h2 style="margin-top:6px">Revised after the owner's direction: one local service serves the HTML view, and each coding app feeds it through its own hooks. No mod is needed for the data.</h2>
+  <p>Claude Code's ordinary hooks can post every event straight to a localhost URL, and a hook may start a background server (Claude Code hooks reference). Codex, Gemini CLI, Cursor and Copilot CLI all have hooks with the same core events and a session id, so one small script per app covers the major apps. Localhost drew updates in 119 ms (p50). A live Artifact was fast too (65 to 150 ms), but only the agent's own tool call can write to it, so it stays out. Build the blocks as an A2UI-shaped spec served by the local service.</p>
+  <p style="margin-top:10px"><b>Expected limit:</b> the view opens as a browser tab, not as a pane that opens by itself. Whether a hook can open the Claude app's own browser pane is unverified.</p>
+</section>
+
+<section>
+  <h2>The three hosts against the bar</h2>
+  <div class="wrap box" style="padding:0">
+  <table>
+    <thead><tr><th>Bar</th><th>Mod pane (today)</th><th>Live Artifact (db store)</th><th>Local HTML (file or localhost)</th></tr></thead>
+    <tbody>
+    <tr><td>1. Block library, no HTML from the writer</td>
+      <td><span class="chip p">Not built</span>Fixed JSX views today. A generic renderer, one per block kind, fits the same engine. Source: hooks code (<span class="num">blocks.tsx</span>, <span class="num">view.tsx</span>).</td>
+      <td><span class="chip y">Probed</span>Probe page drew checklist, table and cell grid from one JSON document. The writer sent data only.</td>
+      <td><span class="chip y">Same renderer</span>The same plain-JS renderer works in any page. No probe beyond the latency page.</td></tr>
+    <tr><td>2. Data shows at once (under 1 s, can tick each second)</td>
+      <td><span class="chip y">1 s clock</span>Redraw clock is 1 s and helper reads are 5 s (<span class="num">store.ts</span>: CLOCK_MS, TICK_MS). Write-to-paint time: unverified.</td>
+      <td><span class="chip y">65 to 150 ms</span>Commit to paint, 3 samples: <span class="num">65, 147</span> ms visible; the hidden sample arrived in <span class="num">50</span> ms. The page's own 1 s timer ran. <span class="chip p">But</span> the agent's write call took about <span class="num">3.1 s</span> from intent to commit.</td>
+      <td><span class="chip y">p50 119 ms</span>Localhost, 250 ms poll, 30 samples: p50 <span class="num">119</span>, p95 <span class="num">299</span>, max <span class="num">317</span> ms. <span class="chip n">File only</span> the in-app browser turns a local file into a fixed snapshot, so it never updates.</td></tr>
+    <tr><td>3. Schema change shows at once</td>
+      <td><span class="chip p">Not built</span>Each new block or column needs JSX today.</td>
+      <td><span class="chip y">Probed</span>Write 2 added a table column and a new grid block. Painted in <span class="num">65</span> ms, no republish.</td>
+      <td><span class="chip y">Same renderer</span>Follows from the renderer. No separate probe.</td></tr>
+    <tr><td>4. HTML only for a new block kind</td>
+      <td><span class="chip y">Yes, once built</span>A new kind is one new renderer function.</td>
+      <td><span class="chip y">Yes</span>A new kind needs one republish of the page; data and layout never do.</td>
+      <td><span class="chip y">Yes</span>A new kind ships as a new page file.</td></tr>
+    <tr><td>5. Reliable and deterministic</td>
+      <td><span class="chip y">Yes</span>One pure state machine and ordered rules (product plan 4a). It runs in the hooks, with no network.</td>
+      <td><span class="chip p">Mostly</span>Realtime stream, with a fallback refresh of about 30 s; a lost host ends the listener (<span class="num">db.d.ts</span>). A hidden page gets data but does not paint until shown (sample 4 painted 15 s later).</td>
+      <td><span class="chip p">Mostly</span>Polling a file is deterministic. A dead server shows nothing. Whether a background server is silent, with no macOS prompt: unverified.</td></tr>
+    <tr><td>Beside the chat</td>
+      <td><span class="chip y">Yes</span>Opens by itself at the 5th tool call (product plan, triggers table).</td>
+      <td><span class="chip y">Yes, after one open</span>App layout showed the artifact pane open beside this chat. Someone must open it for each session.</td>
+      <td><span class="chip p">Yes, as a browser tab</span>The in-app browser pane sits beside the chat; someone must open a localhost tab for each session.</td></tr>
+    <tr><td>Who writes the data</td>
+      <td><span class="chip y">Hooks</span>Hook events, transcript scan, gh reads, Haiku marker, all in the engine.</td>
+      <td><span class="chip n">Agent only</span>Only the <span class="num">ArtifactData</span> tool writes, as the user. The hooks have <span class="num">$.http.fetch</span>, but no documented store API: unverified. The <span class="num">files</span> and <span class="num">mcp host:</span> page routes could read hook output; neither was probed.</td>
+      <td><span class="chip y">Hooks</span>Hooks write a file (<span class="num">$.fs.write</span>) and could start a server (<span class="num">$.process.run</span>).</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="grid2">
+  <div class="box">
+    <span class="label">What the pane gives that a page would lose</span>
+    <ul>
+      <li>Hook events on every tool call, turn start and end, and compaction.</li>
+      <li>Session context: transcript, task list, helpers, subagents.</li>
+      <li>PR and CI reads once a minute, and every 15 s while CI runs.</li>
+      <li>Auto-open, with no tab to switch and no per-session link.</li>
+      <li>State saved for each session and restored after an app restart.</li>
+    </ul>
+  </div>
+  <div class="box">
+    <span class="label">What a page would add</span>
+    <ul>
+      <li>Runs outside Claude Code: any browser, shareable, phone.</li>
+      <li>Ordinary web tools and libraries; no engine rules (no <span class="num">h</span>, no empty alt).</li>
+      <li>A route into other products: A2UI renders inside MCP Apps.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="box">
+  <span class="label">Does a real-time generative UI framework already exist?</span>
+  <h2 style="margin-top:6px">Yes, at the building-block layer. None ships our blocks; each expects us to write a catalog.</h2>
+  <div class="wrap" style="margin-top:8px">
+  <table>
+    <thead><tr><th>Project</th><th>What it is</th><th>Live updates</th><th>Fit</th></tr></thead>
+    <tbody>
+    <tr><td><a href="https://github.com/google/A2UI">A2UI</a> (Google, Apache-2.0)</td><td>Agent sends JSON; client draws it from an approved catalog. v1.0 is current (<a href="https://a2ui.org/specification/versions.json">versions.json</a>). Renderers: Lit web components, React, Angular, Flutter, SwiftUI.</td><td><span class="num">createSurface</span>, <span class="num">updateComponents</span>, <span class="num">updateDataModel</span>; a flat list of components by id; bindings by JSON Pointer (<a href="https://a2ui.org/specification/v1.0-a2ui/">spec</a>).</td><td><span class="chip y">Best</span>The id list is our molecules and organisms; a data update changes atoms in place. Support for decision models such as Jev is listed as roadmap, not shipped.</td></tr>
+    <tr><td><a href="https://github.com/vercel-labs/json-render">json-render</a> (Vercel Labs, Apache-2.0)</td><td>Zod catalog, then spec, then renderer: React, Vue, Svelte, Solid, Ink and others; 36 shadcn components.</td><td>SpecStream; <span class="num">$state</span> bindings and <span class="num">$cond</span>.</td><td><span class="chip p">Good</span>Framework-bound renderers; no plain-HTML renderer listed.</td></tr>
+    <tr><td><a href="https://github.com/thesysdev/openui">OpenUI</a> (Thesys, MIT)</td><td>A compact streaming language for model-made UI; React, Vue, Svelte, Angular.</td><td>Renders as tokens arrive.</td><td><span class="chip p">Partial</span>Made for one model reply, not a long-lived view.</td></tr>
+    <tr><td><a href="https://docs.ag-ui.com/concepts/state">AG-UI</a> (CopilotKit)</td><td>Agent-to-UI event transport.</td><td><span class="num">STATE_SNAPSHOT</span> and <span class="num">STATE_DELTA</span> (JSON Patch, RFC 6902).</td><td><span class="chip p">Transport</span>Useful for its patch model; not a block library.</td></tr>
+    <tr><td><a href="https://modelcontextprotocol.io/seps/1865-mcp-apps-interactive-user-interfaces-for-mcp">MCP Apps</a> (SEP-1865)</td><td>A tool returns a <span class="num">ui://</span> HTML resource in a sandboxed frame.</td><td>JSON-RPC to the host.</td><td><span class="chip p">Host</span>A possible future HTML host; it gives HTML, not blocks.</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="box">
+  <span class="label">Minimal view schema (A2UI-shaped)</span>
+  <p style="margin-top:6px">The writer sends components once and data often. A new column is a data write; a new card is one <span class="num">updateComponents</span> with a known kind. The probe page drew this shape with three renderers of about 10 lines each.</p>
+<pre>{ "createSurface": { "surfaceId": "current", "catalog": "mission-status/v1" } }
+{ "updateComponents": { "surfaceId": "current", "components": [
+  { "id": "root",  "component": "Column",    "children": ["ci", "plan"] },
+  { "id": "ci",    "component": "LiveTable", "title": "CI run time",
+    "columns": { "@path": "/ci/columns" }, "rows": { "@path": "/ci/rows" } },
+  { "id": "plan",  "component": "Checklist", "items": { "@path": "/plan" } } ] } }
+{ "updateDataModel": { "surfaceId": "current", "path": "/ci/columns",
+  "value": ["Repo A", "Repo B", "Repo C"] } }</pre>
+  <p style="margin-top:10px">Catalog kinds: Checklist, CellGrid, LiveTable, Chart, Hypotheses, ReviewWaves, DecisionRows, Series, TimelineEntry (expandable and nested, for log lines).</p>
+</section>
+
+<section class="box">
+  <span class="label">Is the mod needed for a localhost view?</span>
+  <h2 style="margin-top:6px">No for the data. Yes only to draw inside the app's own pane or to call the model in-process.</h2>
+  <div class="wrap" style="margin-top:8px">
+  <table>
+    <thead><tr><th>Need</th><th>Ordinary hooks (no mod)</th><th>Mod</th></tr></thead>
+    <tbody>
+    <tr><td>Session and tool events</td><td><span class="chip y">Yes</span>34 events, including tool calls, tasks, subagents, stop, compaction and session end. Each carries <span class="num">session_id</span> and <span class="num">transcript_path</span>.</td><td>Same events.</td></tr>
+    <tr><td>Send them to localhost</td><td><span class="chip y">Yes</span>An <span class="num">"type": "http"</span> hook posts the event JSON to a URL.</td><td><span class="num">$.http.fetch</span></td></tr>
+    <tr><td>Start the server</td><td><span class="chip y">Yes</span>The docs support a hook that starts a background program (the section on hooks that start a background process).</td><td><span class="num">$.process.run</span></td></tr>
+    <tr><td>Ship it as one install</td><td><span class="chip y">Yes</span>A plugin's <span class="num">hooks/hooks.json</span> holds ordinary hooks.</td><td>Plugin.</td></tr>
+    <tr><td>Timers, gh and CI reads</td><td><span class="chip y">In the server</span>Hooks fire only on events; the server keeps its own clock.</td><td><span class="num">$.clock.every</span></td></tr>
+    <tr><td>Haiku and Sonnet writers</td><td><span class="chip p">Gap</span>The server needs its own model access. Hooks can run prompt-type hooks, but only on events.</td><td><span class="num">$.model.complete</span>, in-process.</td></tr>
+    <tr><td>Draw beside the chat, opening by itself</td><td><span class="chip p">Unverified</span>No hook output opens the app's browser pane in the docs read.</td><td><span class="chip y">Yes</span><span class="num">$.ui</span> pane.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="margin-top:10px">Live probe: I added a hooks file in the middle of this session, and the session did not load it (0 events after 2 commands). A live run needs a new session; not run.</p>
+</section>
+
+<section class="box">
+  <span class="label">Scaling to the major coding apps</span>
+  <h2 style="margin-top:6px">All five have hooks with the same core events. One local service, one shared script, and one config file per app.</h2>
+  <div class="wrap" style="margin-top:8px">
+  <table>
+    <thead><tr><th>App</th><th>Hook config</th><th>Core events found in the docs</th><th>Gives a session id and transcript</th><th>Catch</th></tr></thead>
+    <tbody>
+    <tr><td>Claude Code</td><td><span class="num">settings.json</span>, plugin <span class="num">hooks.json</span></td><td>SessionStart/End, UserPromptSubmit, Pre/PostToolUse, Stop, Subagent, Task, Compact</td><td>Yes</td><td>Only app with an HTTP hook type (<a href="https://code.claude.com/docs/en/hooks">docs</a>)</td></tr>
+    <tr><td>Codex (OpenAI)</td><td><span class="num">.codex/hooks.json</span> or <span class="num">config.toml</span>; plugins</td><td>SessionStart/End, UserPromptSubmit, Pre/PostToolUse, PermissionRequest, Stop, Subagent, Compact</td><td>Yes</td><td>Command hooks only; you review and trust new hooks in <span class="num">/hooks</span> (<a href="https://developers.openai.com/codex/hooks">docs</a>)</td></tr>
+    <tr><td>Gemini CLI (Google)</td><td><span class="num">settings.json</span>; extensions</td><td>SessionStart/End, Before/AfterAgent, Before/AfterTool, Before/AfterModel, PreCompress, Notification</td><td>Yes</td><td>Hooks run in step with the agent, so a slow script delays it; on by default since v0.26.0 (<a href="https://geminicli.com/docs/hooks/reference/">docs</a>)</td></tr>
+    <tr><td>Cursor</td><td><span class="num">.cursor/hooks.json</span></td><td>sessionStart/End, beforeSubmitPrompt, pre/postToolUse, after shell and MCP calls, afterAgentResponse, stop, subagent</td><td>Yes (<span class="num">conversation_id</span>)</td><td>Forum reports <span class="num">stop</span> missing in the CLI (<a href="https://cursor.com/docs/hooks">docs</a>)</td></tr>
+    <tr><td>Copilot CLI (GitHub)</td><td><span class="num">.github/hooks/*.json</span>, <span class="num">~/.copilot/hooks</span></td><td>sessionStart/End, userPromptSubmitted, pre/postToolUse, agentStop, subagentStop, errorOccurred</td><td>Yes</td><td>Has a format compatible with VS Code (<a href="https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-hooks-reference">docs</a>)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="margin-top:10px"><b>Shape:</b> each app's hooks run one shared script, <span class="num">ms-hook &lt;app&gt;</span>. The script maps the app's event to one common event, posts it to the local service, and starts the service if it is down. The service keeps the state per session, reads transcripts, gh and CI, and pushes the blocks to the page. A new app is one config file and one event map. Windsurf and the place each app can show a localhost tab: unverified.</p>
+</section>
+
+<section class="box">
+  <span class="label">Opening the tab by itself, and staying apart from other previews</span>
+  <h2 style="margin-top:6px">Yes, through a small Claude adapter mod. Probed: it works with no agent call and no prompt.</h2>
+  <ul>
+    <li><b>Probe result:</b> a mod's <span class="num">session.start</span> called the browser tool's <span class="num">preview_start</span> with the localhost URL. In 319 ms it opened a new live tab, asked nobody to approve, and left an open tab on another port where it was. Each call opens a new tab, so the adapter first lists the tabs and reuses its own. The call opens a tab but did not bring the pane into view; that step is untested. Never stop the shared preview server id; close only its own tab.</li>
+    <li><b>Not found:</b> ordinary hooks cannot open anything. Of the app's <span class="num">claude://</span> links, one opens an Artifact; I found none that opens a browser tab.</li>
+    <li><b>Staying apart:</b> one server per machine, bound to 127.0.0.1, on its own port that never goes in <span class="num">launch.json</span>. It answers <span class="num">/.well-known/mission-status</span> with its name and process id; a port that answers anything else is skipped. It stops only the process id it wrote itself. Each session gets its own path, <span class="num">/s/&lt;session&gt;</span>, and its own tab id; it never navigates another tab. (I broke the "only stop your own process" rule once in this probe; that is why it is a rule.)</li>
+    <li><b>Hidden tab:</b> a hidden browser pane may slow its timers (app tool notes), so timers draw from start times, not from data sent each second.</li>
+  </ul>
+</section>
+
+<section class="box">
+  <span class="label">Libraries, glue code, and what we author</span>
+  <div class="wrap" style="margin-top:8px">
+  <table>
+    <thead><tr><th>Layer</th><th>Use</th><th>Why</th></tr></thead>
+    <tbody>
+    <tr><td>Spec and runtime</td><td><span class="num">@a2ui/web_core</span> 0.16.1 + <span class="num">@a2ui/lit</span> 0.16.0 (Apache-2.0)</td><td>Applies <span class="num">updateComponents</span> and <span class="num">updateDataModel</span>; custom components are Zod schema + Lit element. Released 2026-11-23: pin versions, expect changes.</td></tr>
+    <tr><td>Base atoms</td><td>A2UI basic catalog</td><td>Text, Icon, Row, Column, List, Card, Tabs, Divider, Modal, Button, CheckBox and others, plus formatNumber, formatDate and pluralize.</td></tr>
+    <tr><td>Writer prompt</td><td><span class="num">@a2ui/agent</span></td><td>Builds the prompt from our catalog and turns model output into A2UI messages.</td></tr>
+    <tr><td>Transport</td><td>Server-sent events (built into browsers)</td><td>One-way push with automatic reconnect; no library.</td></tr>
+    <tr><td>Charts and sparklines</td><td>uPlot 1.6.32 (MIT)</td><td>Small, made for live streams. The A2UI Vega catalog is not published yet.</td></tr>
+    <tr><td>Motion</td><td><span class="num">@lit-labs/motion</span> 1.1.0</td><td>Cards that move or appear animate in place.</td></tr>
+    <tr><td>Long timeline</td><td><span class="num">@lit-labs/virtualizer</span> 2.1.1</td><td>Draws only the rows on screen.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="grid2" style="margin-top:14px">
+    <div>
+      <span class="label">Components we author (catalog "mission-status/v1")</span>
+      <ul>
+        <li><b>Atoms:</b> StatusIcon, Timer (ticks from a start time), Count ("5 of 10"), Sparkline, Chip.</li>
+        <li><b>Molecules:</b> ChecklistItem, HypothesisRow, DecisionRow, CheckRow, TimelineEntry (expandable, nests).</li>
+        <li><b>Organisms:</b> StageCard, LiveTable, CellGrid, ReviewWaves, SeriesStepper, Chart, PRCard.</li>
+        <li><b>Shell:</b> tab bar for Current, Timeline, PRs and Runbook, a surface per tab, theme, and the reconnect state.</li>
+      </ul>
+    </div>
+    <div>
+      <span class="label">Glue code we write</span>
+      <ul>
+        <li><b>ms-hook:</b> one event map per app, and it posts to the service.</li>
+        <li><b>Service:</b> sessions, the timeline log, transcript readers per app, gh and CI reads, the SSE endpoint, and the writer runner (calls the app's CLI, checks output with Zod, keeps the last good view).</li>
+        <li><b>State to A2UI:</b> compares state and sends <span class="num">updateDataModel</span> only for the changed paths.</li>
+        <li><b>Claude adapter mod:</b> opens the tab.</li>
+        <li><b>Reused as is:</b> <span class="num">machine.ts</span>, <span class="num">watches.ts</span> and <span class="num">bars.ts</span> (962 lines with no engine calls).</li>
+      </ul>
+    </div>
+  </div>
+  <p style="margin-top:10px"><b>Open decision:</b> the service's runtime. A fresh Mac has no Node, so ship one compiled binary (Bun or Deno) or require Node.</p>
+</section>
+
+<section class="box">
+  <span class="label">Probes and cleanup</span>
+  <ul>
+    <li>Artifact probe: a private page holding 4 store writes, with each commit time read back from the store. It is still published; deleting it waits for the owner's yes.</li>
+    <li>Localhost probe: a Python static server on 127.0.0.1 and a file rewritten every 0.5 s. Server stopped, files deleted, nothing committed.</li>
+    <li>Incident: during the localhost probe I stopped a process on port 8765 that was not mine (a local <span class="num">server.py</span> of another project). It restarted by itself within about a minute and is running now.</li>
+    <li>Clock skew between the store and this Mac is not measured; the commit-to-paint figures assume it is small.</li>
+  </ul>
+</section>
+</main>
+
+</body></html>
