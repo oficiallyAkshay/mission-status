@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { brokenRules, derive, type Facts, itemKey, itemRule, mergeItems, NO_FACTS, type NodeStatus, stageRule, timeOf } from '../hooks/machine'
+import { openItems } from '../hooks/marker'
 import { applyGoal, applyPlan, applyUpdate, goalOf, asTemplates, CAP_BYTES, CHECK_MS, FIRST_REMINDER, HOLD_TEXT, prRefsInTranscript, REMINDER, REMIND_MS, RULE, skillSteps, templatesLine, TURN_TEXT } from '../hooks/model'
 import { addJob, applyWakeup, jobsAtTurnEnd, settleRuns, stopJob } from '../hooks/store'
 import { applyNotifications, applyOutput, isWatchItem, jobName, spark, trendWord, watchRows } from '../hooks/watches'
@@ -768,6 +769,15 @@ test('the owner\'s Analyze card: the checklist step joins "Warehouse load", and 
   expect(d.item(merged[2] as Item)).toBe('running')
   expect(d.item(merged[3] as Item)).toBe('next')
   expect(brokenRules(s, merged, facts, d)).toEqual([])
+})
+
+test('every open agent item reaches the marker when an unbound checklist step sorts ahead of them', () => {
+  const items = [it('Write tests', 0, 'next', { seenAt: 2000 }), it('Fix parser', 0, 'next', { seenAt: 2000 }), it('Ship notes', 0, 'next', { seenAt: 2000 })]
+  const s = one(items, ['Build'], 0)
+  const steps: Task[] = [{ name: 'Lint', status: 'now', phase: 0, seenAt: 1000 }]
+  const merged = mergeItems(s, steps, { ...NO_FACTS, turnOpen: true })
+  expect(merged[0]?.id).toBe('task:lint')
+  expect(openItems(merged).map(x => x.id)).toEqual(['Write tests', 'Fix parser', 'Ship notes'])
 })
 
 test('the owner\'s Live test card: task-list steps done before the agent\'s items show above them, not at the bottom', () => {
