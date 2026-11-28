@@ -510,27 +510,28 @@ export function progressTab(r: Region, c: StageState) {
 
 
 
-      {(s.stage === 'fix' || s.stage === 'cause') && s.symptom !== null && (
+      {(s.symptom !== null || s.hypotheses.length > 0) && (
         <Box flexDirection="column" gap={1}>
-          <Box flexDirection="column">
-            {small('Symptom')}
-            <Text>{s.symptom}</Text>
-          </Box>
+          {s.symptom !== null && (
+            <Box flexDirection="column">
+              {small('Symptom')}
+              <Text>{s.symptom}</Text>
+            </Box>
+          )}
           {confirmed !== undefined && (
             <Box flexDirection="column">
               {small('Cause')}
               <Text>{confirmed.text}</Text>
             </Box>
           )}
-          {s.stage === 'cause' &&
-            s.hypotheses.map((x, k) =>
-              B.Row({
-                id: `hypo-${k}`,
-                badge: <Text color={hypoColor[x.state]}>{hypoMark[x.state]}</Text>,
-                title: <Text wrap="wrap" dimColor={x.state === 'ruled out' || x.state === 'open'}>{x.text}</Text>,
-                meta: B.Caption({ children: cap(x.state) }),
-              }),
-            )}
+          {s.hypotheses.map((x, k) =>
+            B.Row({
+              id: `hypo-${k}`,
+              badge: <Text color={hypoColor[x.state]}>{hypoMark[x.state]}</Text>,
+              title: <Text wrap="wrap" dimColor={x.state === 'ruled out' || x.state === 'open'}>{x.text}</Text>,
+              meta: B.Caption({ children: cap(x.state) }),
+            }),
+          )}
         </Box>
       )}
 

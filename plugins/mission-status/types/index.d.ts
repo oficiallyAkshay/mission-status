@@ -8,7 +8,6 @@ export type Item = { id?: string; phase: number; name: string; status: ItemStatu
 // entry was promoted to a child item. promoted: the item was made from its parent's steps, not sent by the agent.
 export type StepEntry = string | { name: string; steps?: StepEntry[]; status?: ItemStatus; note?: string }
 export type StepStatus = 'done' | 'now' | 'next'
-export type StageKey = 'plan' | 'build' | 'fix' | 'cause' | 'review' | 'ship'
 export type HypothesisState = 'open' | 'testing' | 'ruled out' | 'confirmed'
 export type Hypothesis = { text: string; state: HypothesisState }
 export type CardLink = { phase: number | null; item: string | null; label: string; href: string }
@@ -27,7 +26,6 @@ export type Summary = {
   ticket: Ticket | null
   links: CardLink[]
   goalLine: string | null
-  stage: StageKey
   phases: string[]
   phase: number
   symptom: string | null

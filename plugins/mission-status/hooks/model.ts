@@ -1,4 +1,4 @@
-import type { CardLink, Count, Hypothesis, HypothesisState, Item, ItemStatus, StepEntry, StageKey, Summary, Task, Ticket, Runbook, RunbookStatus, RunbookStep, AgentWatch } from '../types'
+import type { CardLink, Count, Hypothesis, HypothesisState, Item, ItemStatus, StepEntry, Summary, Task, Ticket, Runbook, RunbookStatus, RunbookStep, AgentWatch } from '../types'
 
 
 // Templates: quick choices of stage lists. The model picks one that fits the session, or writes its own stages
@@ -15,11 +15,6 @@ export const TEMPLATES: Record<string, string[]> = {
   migration: ['Plan', 'Dry run', 'Migrate', 'Verify', 'Clean up'],
   'plan-review': ['Intake', 'Draft', 'Review waves', 'Your rows', 'Hand off'],
 }
-// The old stage field, kept for one release and replaced by template: each value picks a template's stages.
-export const STAGE_KEYS: StageKey[] = ['plan', 'build', 'review', 'ship', 'fix', 'cause']
-const CAUSE_STAGES = ['Reproduce', 'Test causes', 'Confirm cause', 'Fix', 'Learn']
-export const templateOf = (stage: StageKey): string | null => (stage === 'fix' ? 'bug-fix' : stage === 'cause' ? null : 'feature')
-export const stagesOf = (stage: StageKey): string[] => (stage === 'cause' ? CAUSE_STAGES : (TEMPLATES[templateOf(stage) ?? 'feature'] ?? CAUSE_STAGES))
 // The most sub-phases one item's line holds.
 export const MAX_SUB = 8
 export const HYPOTHESIS_STATES: readonly HypothesisState[] = ['open', 'testing', 'ruled out', 'confirmed']
@@ -364,16 +359,10 @@ export function normalize(raw: Summary): Summary {
     ticket: (r.ticket as Summary extends infer T ? T extends { ticket: infer K } ? K : never : never) ?? null,
     links: Array.isArray(r.links) ? (r.links as CardLink[]) : [],
     goalLine: typeof r.goalLine === 'string' ? r.goalLine : null,
-    stage: (typeof r.stage === 'string' ? r.stage : 'build') as StageKey,
     phases,
     phase: typeof r.phase === 'number' ? r.phase : 0,
     active: Array.isArray(r.active) ? (r.active as number[]) : [],
-    template:
-      typeof r.template === 'string'
-        ? r.template
-        : typeof r.stage === 'string' && STAGE_KEYS.includes(r.stage as StageKey) && stagesOf(r.stage as StageKey).join() === phases.join()
-          ? templateOf(r.stage as StageKey)
-          : null,
+    template: typeof r.template === 'string' ? r.template : null,
     symptom: typeof r.symptom === 'string' ? r.symptom : null,
     hypotheses: Array.isArray(r.hypotheses) ? (r.hypotheses as Hypothesis[]) : [],
     waitingOn: typeof r.waitingOn === 'string' ? r.waitingOn : null,
@@ -655,7 +644,6 @@ export function checkUpdate(args: Record<string, unknown>, old: Summary, agentVe
   }
   if (args.project !== undefined && !isText(args.project)) errors.push('project must be a non-empty string')
   if (args.phase !== undefined && (!isNum(args.phase) || (args.phase as number) < 0)) errors.push('phase must be a number from 0')
-  if (args.stage !== undefined && !STAGE_KEYS.includes(args.stage as StageKey)) errors.push(`stage must be one of ${STAGE_KEYS.join(', ')}`)
   if (args.runbooks !== undefined) {
     if (!Array.isArray(args.runbooks)) errors.push('runbooks must be a list')
     else
@@ -701,13 +689,7 @@ export function checkUpdate(args: Record<string, unknown>, old: Summary, agentVe
   // An item named as its own stage repeats the card's title: refused, with the fix in the error.
   {
     const picked = typeof args.template === 'string' ? (Object.hasOwn(TEMPLATES, args.template) ? TEMPLATES[args.template] : Object.hasOwn(personal, args.template) ? personal[args.template] : undefined) : undefined
-    const stages = Array.isArray(args.phases)
-      ? (args.phases as unknown[]).map(String)
-      : picked !== undefined
-        ? picked
-        : typeof args.stage === 'string' && STAGE_KEYS.includes(args.stage as StageKey) && args.stage !== old?.stage
-          ? stagesOf(args.stage as StageKey)
-          : (old?.phases ?? [])
+    const stages = Array.isArray(args.phases) ? (args.phases as unknown[]).map(String) : (picked ?? old?.phases ?? [])
     const same = (name: unknown, phase: unknown) =>
       typeof name === 'string' && typeof phase === 'number' && (stages[Math.round(phase)] ?? '').trim().toLowerCase() === name.trim().toLowerCase()
     const listed = Array.isArray(args.items) ? (args.items as unknown[]) : []
@@ -874,7 +856,6 @@ export function autoSummary(steps: Task[], at: number, project = AUTO_PROJECT): 
       ticket: null,
       links: [],
       goalLine: null,
-      stage: 'build',
       phases,
       phase,
       symptom: null,
@@ -923,18 +904,10 @@ export function stepsStarted(before: Task[], after: Task[]): number {
 // One update from the agent applied to the stored state: pure, so the same old state and arguments give the same state.
 export function applyUpdate(old: Summary, args: Record<string, unknown>, at: number, personal: Record<string, string[]> = {}): NonNullable<Summary> {
   const seen = old?.agentVersion ?? 0
-  const stage = STAGE_KEYS.find(k => k === args.stage) ?? old?.stage ?? 'build'
   const custom = (Array.isArray(args.phases) ? args.phases : []).map(str).filter((x): x is string => x !== null).map(cap)
   const picked = typeof args.template === 'string' ? (TEMPLATES[args.template] ?? personal[args.template]) : undefined
-  const phases =
-    custom.length >= 2 && custom.length <= 8
-      ? custom
-      : picked !== undefined
-        ? picked
-        : args.phases === undefined && old !== null && (args.stage === undefined || args.stage === old.stage)
-          ? old.phases
-          : stagesOf(stage)
-  const template = custom.length >= 2 ? null : typeof args.template === 'string' && picked !== undefined ? args.template : args.stage !== undefined && args.stage !== old?.stage ? templateOf(stage) : (old?.template ?? null)
+  const phases = custom.length >= 2 && custom.length <= 8 ? custom : (picked ?? old?.phases ?? TEMPLATES.feature)
+  const template = custom.length >= 2 ? null : typeof args.template === 'string' && picked !== undefined ? args.template : (old?.template ?? null)
   const active = (Array.isArray(args.active) ? args.active : old?.active ?? [])
     .map(num)
     .filter((k): k is number => k !== undefined && k >= 0 && k < phases.length)
@@ -1007,7 +980,6 @@ export function applyUpdate(old: Summary, args: Record<string, unknown>, at: num
     runbooks: Array.isArray(args.runbooks) ? mergeRunbooks(old?.runbooks ?? [], args.runbooks) : (old?.runbooks ?? []),
     watches: Array.isArray(args.watches) ? mergeWatches(old?.watches ?? [], args.watches, at) : (old?.watches ?? []),
     goalLine: args.goalLine === undefined ? (old?.goalLine ?? null) : str(args.goalLine),
-    stage,
     phases,
     phase,
     symptom: args.symptom === undefined ? (old?.symptom ?? null) : str(args.symptom),

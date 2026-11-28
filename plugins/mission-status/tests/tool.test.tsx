@@ -64,8 +64,8 @@ test('an update over the 32 KB cap is refused with the error text, and the last 
 test('an invalid state writes nothing and returns every error to the agent', async ($, on) => {
   await start($, on)
   await send($, { ...BASE, items: [{ phase: 1, name: 'keep me', status: 'now' }] })
-  const r = await send($, { ...BASE, project: 'Q', stage: 'nope', items: [{ phase: 1, name: 'bad', status: 'sleeping' }] })
-  expect(r.deny).toMatch(/stage must be one of/)
+  const r = await send($, { ...BASE, project: 'Q', phase: -1, items: [{ phase: 1, name: 'bad', status: 'sleeping' }] })
+  expect(r.deny).toMatch(/phase must be a number from 0/)
   expect(r.deny).toMatch(/items\[0\]: status must be one of done, now, next, failed/)
   const s = await state($, 'summary')
   expect(s.project).toBe('P')

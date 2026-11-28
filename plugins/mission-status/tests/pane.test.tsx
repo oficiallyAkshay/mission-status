@@ -276,30 +276,41 @@ test('the pane says nothing about the owner, and shows no update age', async ($,
   await ui.unmount()
 })
 
-test('fix: its own stages and the symptom', async ($, on) => {
-  await start($, on)
-  await send($, { project: 'P', stage: 'fix', phase: 1, symptom: 'The pane shows no data after a reload.' })
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 }, surface: 'desktop' })
-  expect(await text(ui, /^Find cause$/)).toBeTruthy()
-  expect(await text(ui, /^The pane shows no data after a reload\.$/)).toBeTruthy()
-  await ui.unmount()
-})
-
-test('cause: suspected causes with states, the confirmed one named', async ($, on) => {
+test('the bug-fix template shows the symptom and each suspected cause with its state', async ($, on) => {
   await start($, on)
   await send($, {
     project: 'P',
-    stage: 'cause',
-    phase: 2,
+    template: 'bug-fix',
+    phase: 1,
     symptom: 'Time is frozen.',
     hypotheses: [
       { text: 'clock stamp is fixed', state: 'confirmed' },
       { text: 'Timer never fires', state: 'ruled out' },
     ],
   })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 120 }, surface: 'desktop' })
+  expect(await text(ui, /^Find cause$/)).toBeTruthy()
+  expect(await text(ui, /^Symptom$/)).toBe('Symptom')
+  expect(await text(ui, /^Time is frozen\.$/)).toBeTruthy()
   expect(await text(ui, /^Ruled out$/)).toBe('Ruled out')
+  expect(await text(ui, /^Confirmed$/)).toBe('Confirmed')
+  expect(await text(ui, /^Timer never fires$/)).toBeTruthy()
   expect((await ui.find({ type: 'Text', text: /^Clock stamp is fixed$/ }))?.props?.color).toBeUndefined()
+  await ui.unmount()
+})
+
+test('suspected causes show with no symptom, and neither shows when neither is sent', async ($, on) => {
+  await start($, on)
+  await send($, { project: 'P', template: 'bug-fix', phase: 1 })
+  const none = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await text(none, /^Symptom$/)).toBeUndefined()
+  expect(await text(none, /^Testing$/)).toBeUndefined()
+  await none.unmount()
+  await send($, { hypotheses: [{ text: 'Cache is stale', state: 'testing' }] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await text(ui, /^Symptom$/)).toBeUndefined()
+  expect(await text(ui, /^Cache is stale$/)).toBeTruthy()
+  expect(await text(ui, /^Testing$/)).toBe('Testing')
   await ui.unmount()
 })
 
