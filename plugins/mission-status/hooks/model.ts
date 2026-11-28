@@ -615,6 +615,10 @@ export function mergeRunbooks(old: Runbook[], raw: unknown[]): Runbook[] {
   return next.slice(0, MAX_RUNBOOKS)
 }
 
+// A skill's runbook joins the tabs only when it is new and there is room; it never pushes out a runbook. null: no change.
+export const withSkillRunbook = (old: Runbook[], book: Runbook): Runbook[] | null =>
+  old.length >= MAX_RUNBOOKS || old.some(r => r.id === book.id) ? null : [...old, book]
+
 // A personal template's name: what the person calls it, kept short.
 export const TEMPLATE_NAME = /^[a-z0-9][a-z0-9-]{0,29}$/
 // $.store key: the person's own templates, name to stage list, shared by every session on this machine.

@@ -53,12 +53,14 @@ const headless = atom({ plugin: 'mission-status', key: 'headless' } as const, fa
 const turnOpenAtom = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, false as boolean)
 const seenAtAtom = atom({ plugin: 'mission-status', key: 'seenAt' } as const, 0)
 
-// Idle: no turn is open, something was seen but not within IDLE_MS, and no pull request's CI runs. A session that has
-// seen nothing yet is new, not idle.
+// The first PR pass since this module loaded: a session that has seen nothing counts its idle window from it.
+let loadedAt = 0
+// Idle: no turn is open, nothing was seen within IDLE_MS (or since the module loaded, when nothing was seen), and no
+// pull request's CI runs.
 async function idleAt($: EngineInterface, t: number): Promise<boolean> {
   if ((await read($, turnOpenAtom).catch(() => true)) !== false) return false
   const seen = (await read($, seenAtAtom).catch(() => 0)) ?? 0
-  if (seen === 0 || t - seen <= IDLE_MS) return false
+  if (t - (seen || loadedAt) <= IDLE_MS) return false
   const recs = (await read($, live).catch(() => null))?.prRecords ?? {}
   return !Object.values(recs).some(r => r.ci === 'running' && !prFinal(r))
 }
@@ -228,8 +230,8 @@ let prAgain = false
 let prNextAt = 0
 
 // The pull requests this session made, from its own tool inputs: gh pr list in the session's repository, kept only
-// when the head branch is the current branch or one the session's inputs named.
-async function listMine($: EngineInterface): Promise<{ refs: string[]; fail?: 'limited' | 'missing' | 'failed' }> {
+// when the head branch is the current branch or one the session's inputs named. read: GitHub answered the list.
+async function listMine($: EngineInterface): Promise<{ refs: string[]; fail?: 'limited' | 'missing' | 'failed'; read?: true }> {
   const current = await runText($, ['git', 'branch', '--show-current'])
   const branches = new Set([...(await read($, prBranchesAtom).catch(() => [] as string[])), ...(typeof current === 'string' && current !== '' ? [current] : [])])
   if (branches.size === 0) return { refs: [] }
@@ -243,6 +245,7 @@ async function listMine($: EngineInterface): Promise<{ refs: string[]; fail?: 'l
         .map(p => /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(String(p.url ?? '')))
         .filter((m): m is RegExpExecArray => m !== null)
         .map(m => `${m[1]}#${m[2]}`),
+      read: true,
     }
   } catch {
     return { refs: [] }
@@ -274,6 +277,7 @@ export async function pollPrs($: EngineInterface, force = false): Promise<void> 
 
 async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
   const t = await nowOf($)
+  loadedAt ||= t
   if (!force && (t < prNextAt || (await idleAt($, t)))) return
   prNextAt = t + PR_MS
   if (await read($, headless).catch(() => true)) return
@@ -281,10 +285,13 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
   const limited = t < holdUntil
   let made = await read($, prRefsAtom).catch(() => [] as string[])
   let fails: ('limited' | 'missing' | 'failed')[] = []
+  // GitHub answered a read in this pass: only that ends a backoff.
+  let answered = false
   if (!limited && t - listAt >= PR_MS) {
     listAt = t
     const mine = await listMine($)
     if (mine.fail !== undefined) fails.push(mine.fail)
+    answered = mine.read === true
     const added = mine.refs.filter(r => !made.includes(r))
     if (added.length > 0) {
       await update($, prRefsAtom, list => [...list, ...added.filter(r => !list.includes(r))].slice(-30))
@@ -321,7 +328,7 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
     // Rate limited, or no GitHub CLI: stop reading for a while and keep the last records.
     limits = fails.includes('limited') ? limits + 1 : limits
     holdUntil = t + (fails.includes('limited') ? backoffMs(limits) : GH_MAX_MS)
-  } else limits = 0
+  } else if (answered || got.some(g => 'rec' in g)) limits = 0
   const recs: Record<string, PrRecord> = { ...before }
   const bodies = new Map<string, string>()
   for (const g of got)

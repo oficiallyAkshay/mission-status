@@ -247,6 +247,7 @@ const pr = (ref: string, o: Record<string, unknown> = {}) => {
 async function boot($: any, on: any, w: World, extra: (on: any) => void = () => {}, entries: Record<string, unknown> = {}) {
   const clock = mock.clock(on, { now: 1_000_000 })
   const gh: string[][] = []
+  const git: string[][] = []
   const store = new Map<string, unknown>(Object.entries(entries))
   on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
   on('store.set', (_: unknown, e: { key: string; value: unknown }) => (store.set(e.key, JSON.parse(JSON.stringify(e.value))), { value: undefined }))
@@ -257,6 +258,7 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
     const a = e.argv ?? []
     const ok = (stdout: string, exitCode = 0, stderr = '') => ({ value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false } })
     if (a[0] === 'git') {
+      git.push(a)
       if (a[1] === 'rev-parse' && a[2] === '--show-toplevel') return ok('/repo\n')
       if (a[1] === 'branch') return ok(`${w.branch ?? 'feature/x'}\n`)
       if (a[1] === 'remote' && a[2] === 'get-url') return ok('git@github.com:acme/app.git\n')
@@ -289,7 +291,7 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await clock.settle()
   const views = (ref: string) => gh.filter(a => a[2] === 'view' && `${a[a.indexOf('-R') + 1]}#${a[3]}` === ref).length
-  return { clock, gh, views, store }
+  return { clock, gh, git, views, store }
 }
 const send = ($: any, args: Record<string, unknown> = {}) => $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Deploy'], ...args } as never)
 const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command } as never)
@@ -538,6 +540,67 @@ test('an idle session reads no GitHub until its next turn', { timeoutMs: 30_000 
   await $.turn.start({ text: 'go', turnId: 't1' } as never)
   await run(clock, 10_000)
   expect(views('acme/app#9')).toBe(before + 1)
+})
+
+test('a session that has seen nothing reads in its first window, then goes idle until its next turn', { timeoutMs: 30_000 }, async ($, on) => {
+  const slot = 'pane-test-session-0004'
+  const saved = { summary: { project: 'Saved work', phases: ['Plan', 'Build'], phase: 1, stage: 'build', items: [] }, tasks: [], prRefs: ['acme/app#9'] }
+  const w: World = { prs: { 'acme/app#9': pr('acme/app#9') }, closed: true }
+  const extra = (o: any) => {
+    o('session.info', () => ({ value: { transcriptPath: '/x/projects/p/test-session-0004.jsonl' } }))
+    o('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    o('turn.complete', () => ({ text: '' }))
+  }
+  const { clock, gh, git, views } = await boot($, on, w, extra, { [slot]: saved })
+  // The git calls of the PR reads: the current branch and the origin remote.
+  const prGit = () => git.filter(a => a[1] === 'branch' || a[1] === 'remote').length
+  expect(views('acme/app#9')).toBe(1)
+  await run(clock, 5 * 60_000)
+  // Inside the first window the reads go on, once a minute.
+  expect(views('acme/app#9')).toBeGreaterThan(1)
+  await run(clock, 6 * 60_000)
+  const quietGh = gh.length
+  const quietGit = prGit()
+  await run(clock, 3 * 60_000)
+  expect(gh.length).toBe(quietGh)
+  expect(prGit()).toBe(quietGit)
+  const before = views('acme/app#9')
+  await $.turn.start({ text: 'go', turnId: 't1' } as never)
+  await run(clock, 10_000)
+  expect(views('acme/app#9')).toBe(before + 1)
+})
+
+test('a forced pass inside a rate-limit hold keeps the backoff count; a good read resets it', { timeoutMs: 30_000 }, async ($, on) => {
+  const w: World = { prs: { 'acme/app#9': pr('acme/app#9') }, bash: () => 'https://github.com/acme/app/pull/9\n' }
+  const { clock, gh } = await boot($, on, w)
+  await send($)
+  await bash($, 'gh pr create --fill')
+  await clock.settle()
+  w.limited = true
+  // The next read is refused: a hold of 60 s starts.
+  await run(clock, 60_000)
+  const first = gh.length
+  // An agent update forces a pass inside the hold: it reads nothing and keeps the count.
+  await run(clock, 30_000)
+  await send($)
+  await clock.settle()
+  expect(gh.length).toBe(first)
+  // The hold ends and the read is refused again: the second refusal holds 120 s, not 60 s.
+  await run(clock, 40_000)
+  const second = gh.length
+  expect(second).toBeGreaterThan(first)
+  await run(clock, 90_000)
+  expect(gh.length).toBe(second)
+  // The hold ends and GitHub answers: the count goes back to zero.
+  w.limited = false
+  await run(clock, 30_000)
+  expect(gh.length).toBeGreaterThan(second)
+  // The next refusal holds 60 s again.
+  w.limited = true
+  await run(clock, 60_000)
+  const third = gh.length
+  await run(clock, 55_000)
+  expect(gh.length).toBeGreaterThan(third)
 })
 
 // The plugin's live record as each write stores it.

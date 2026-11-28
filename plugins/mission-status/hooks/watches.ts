@@ -197,9 +197,6 @@ export function watchRows(p: { jobs: Job[]; helpers: Helper[]; agent: AgentWatch
   return [...running, ...ended]
 }
 
-// Any watch still running: the pane's clock keeps ticking for it.
-export const anyRunning = (rows: readonly WatchRow[]): boolean => rows.some(r => r.endedAt === null)
-
 // A sparkline of the last readings, eight steps from low to high.
 export function spark(values: readonly number[]): string {
   const v = values.slice(-16)

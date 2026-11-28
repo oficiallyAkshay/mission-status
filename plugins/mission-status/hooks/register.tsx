@@ -2,7 +2,7 @@ import { openPane, openPaneAuto } from './surface'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Job, Summary, Task, Wakeup } from '../types'
-import { RULE, UPDATE_TOOL, applyGoal, goalOf, CAP_BYTES, applyPlan, applyUpdate, argsOf, bytesOf, checkUpdate, idOf, normalize, parentLoops, refusalOf, stepsStarted, PR_MAKERS, prRefsIn, prRefsInLines, branchesIn, unionRefs, byteLength, skillSteps, TEMPLATES_KEY, asTemplates, templatesLine } from './model'
+import { RULE, UPDATE_TOOL, applyGoal, goalOf, CAP_BYTES, applyPlan, applyUpdate, argsOf, bytesOf, checkUpdate, idOf, normalize, parentLoops, refusalOf, stepsStarted, PR_MAKERS, prRefsIn, prRefsInLines, branchesIn, unionRefs, byteLength, skillSteps, withSkillRunbook, TEMPLATES_KEY, asTemplates, templatesLine } from './model'
 import { paneSeen, poll } from './readers'
 import { CLOCK_MS, PANE, savedKey, dropSavedPane, keepSavedPane, TICK_MS, TITLE, afterToolCall, agentUpdated, addJob, applyWakeup, jobsAtTurnEnd, stopJob, atTurnEnd, noteSteps, noteTurnEnd, noteTurnStart, settle, heldReasons, noteEvent, tick, tickIfTimer } from './store'
 import { renderPane } from './view'
@@ -240,9 +240,10 @@ export const register: Register = on => {
             const id = `skill-${idOf(name)}`
             await update($, summary, stored => {
               const old = normalize(stored)
-              if (old === null || (old.runbooks ?? []).some(r => r.id === id)) return stored
               const book = { id, title: `Skill: ${name}`, href: `${dir}/SKILL.md`, steps: steps.map(n => ({ name: n, status: 'next' as const, note: null, waitsOn: null })) }
-              return { ...old, runbooks: [...(old.runbooks ?? []), book].slice(-4), version: (old.version ?? 0) + 1 } as Summary
+              const runbooks = old === null ? null : withSkillRunbook(old.runbooks ?? [], book)
+              if (old === null || runbooks === null) return stored
+              return { ...old, runbooks, version: (old.version ?? 0) + 1 } as Summary
             })
             await settle($)
           }

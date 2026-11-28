@@ -1241,6 +1241,34 @@ test('save: the first state the pane builds by itself and a skill runbook are sa
   await $.tool.call({ tool: 'Skill', skill: 'demo' } as never)
   expect((saved()?.runbooks ?? []).map(r => r.id)).toContain('skill-demo')
 })
+
+test('runbooks: a skill adds a tab when there is room, and adds none and removes none when four are there', async ($, on) => {
+  const slot = 'pane-test-session-0003'
+  const store = new Map<string, unknown>()
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => {
+    store.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: undefined }
+  })
+  on('store.delete', (_: unknown, e: { key: string }) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
+  on('session.info', () => ({ value: { transcriptPath: '/x/projects/p/test-session-0003.jsonl' } }))
+  on('fs.read', () => ({ value: '## Steps\n1. Read the code\n2. Write the fix\n' }))
+  on('tool.call', { tool: 'Skill' }, () => ({ result: 'Base directory for this skill: /skills/demo\n' }))
+  await start($, on)
+  const ids = () => ((store.get(slot) as { summary?: { runbooks?: { id: string }[] } } | undefined)?.summary?.runbooks ?? []).map(r => r.id)
+  const book = (id: string) => ({ id, title: id, steps: [{ name: 'One', status: 'now' }] })
+  await send($, { project: 'P', phase: 0, runbooks: ['a', 'b', 'c'].map(book) })
+  await $.tool.call({ tool: 'Skill', skill: 'demo' } as never)
+  expect(ids()).toEqual(['a', 'b', 'c', 'skill-demo'])
+  // The agent's own fourth runbook takes the skill's place: the tabs are full.
+  await send($, { runbooks: [{ id: 'skill-demo', remove: true }, book('d')] })
+  expect(ids()).toEqual(['a', 'b', 'c', 'd'])
+  await $.tool.call({ tool: 'Skill', skill: 'demo' } as never)
+  expect(ids()).toEqual(['a', 'b', 'c', 'd'])
+})
 }
 
 test('a job with no description is named from what its command runs, not from its variable settings or paths', () => {

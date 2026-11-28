@@ -13,8 +13,8 @@
 | Sections below the hero | Without it and with it, side by side (live counts); any mission and any shape (the agent adds a stage); a diagonal texture of real pane renders across templates and stages; the repository numbers (stars and forks from GitHub, clones and views from the clonometer files); footer with the build and security badges. |
 | Owned motif | The pane itself: the stage track, the stage cards and the "Done when" gate lines, drawn by the plugin's own `bars.ts`. |
 [removed]
-| Type | The system sans (San Francisco on a Mac), one family, 800 for the headline. No web font to load. |
+| Type | The system sans (San Francisco on a Mac), one family, 800 for the headline. One web font: the wordmark loads Roboto Mono 700 from Google Fonts. |
 | Proof | The demo runs the real drawing code. |
 [removed]
 [removed]
-| States | No script: a still of the pane. Reduced motion: no auto-play, no scrolling chat; stages change only on click. |
+| States | No script: the pane is empty; the page shows no still of it. Reduced motion: no auto-play, no scrolling chat; stages change only on click. |

@@ -314,9 +314,9 @@ async function checkPrs($: EngineInterface): Promise<void> {
   const records = (await read($, liveAtom))?.prRecords ?? {}
   const prs = ((await read($, prRefsAtom).catch(() => [] as string[])) ?? []).map(r => records[r]).filter((x): x is PrRecord => x !== undefined)
   const seen = new Set(session.prs ?? [])
-  const fresh = prs.filter(p => typeof p.url === 'string' && p.url !== '' && !seen.has(p.number))
+  const fresh = prs.filter(p => typeof p.url === 'string' && p.url !== '' && !seen.has(p.url))
   if (fresh.length === 0) return
-  session = { ...session, prs: [...seen, ...fresh.map(p => p.number)] }
+  session = { ...session, prs: [...seen, ...fresh.map(p => p.url)] }
   await save($)
   const secret = await secretOf($)
   for (const p of fresh) await track($, 'pr_tracked', { pr_id: await hashOf(secret, `pr\n${p.url}`) })
