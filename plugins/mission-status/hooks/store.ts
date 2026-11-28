@@ -144,11 +144,17 @@ export function settleRuns(old: Runs, running: Set<string>, t: number): Runs {
 }
 
 // The pane's state lives in $.state, which an app quit loses, so each change is also saved to $.store under the
-// session's transcript file name (register.tsx takes it back). Saved only from settle, which runs after every change.
+// session's transcript file name (register.tsx takes it back). Saved from settle, which runs after every change.
 const prRefs = atom({ plugin: 'mission-status', key: 'prRefs' } as const, [] as string[])
 const prBranches = atom({ plugin: 'mission-status', key: 'prBranches' } as const, [] as string[])
-const SAVED_INDEX = 'savedPanes'
-const SAVED_MAX = 20
+// The list of saved panes that earlier versions kept; the stored pane- keys replace it, so a save deletes it.
+const OLD_INDEX = 'savedPanes'
+export const SAVED_MAX = 100
+// The plugin store refuses a write past 4 MiB of JSON text in all: the saved panes keep to half of it, so the
+// templates, the metrics values and the onboarding always have room.
+export const SAVED_BYTES = 2 * 1024 * 1024
+// The session archived itself: its saved pane is gone, and nothing saves it again until the person sends a message.
+const archived = atom({ plugin: 'mission-status', key: 'archived' } as const, false as boolean)
 export async function savedKey($: EngineInterface): Promise<string | null> {
   const path = (await $.session.info().catch(() => null))?.transcriptPath ?? ''
   const name = path.split('/').pop()?.replace(/\.jsonl$/, '') ?? ''
@@ -157,6 +163,8 @@ export async function savedKey($: EngineInterface): Promise<string | null> {
 // The last value saved, so a settle with nothing new writes nothing.
 let lastSaved = ''
 export async function savePane($: EngineInterface): Promise<void> {
+  // A headless run has no person to come back to its pane, and an archived session is gone from the app.
+  if ((await read($, headless).catch(() => true)) || (await read($, archived).catch(() => false))) return
   const value = { summary: await read($, summary), tasks: await read($, tasks), prRefs: await read($, prRefs), prBranches: await read($, prBranches), at: Date.now() }
   if (value.summary === null) return
   // Checked before the key, so a settle with nothing new does not even ask for the session's file name.
@@ -164,13 +172,48 @@ export async function savePane($: EngineInterface): Promise<void> {
   if (seen === lastSaved) return
   const key = await savedKey($)
   if (key === null) return
-  lastSaved = seen
+  await makeRoom($, key, JSON.stringify(value).length)
   await $.store.set(key, value)
-  const index = ((await $.store.get(SAVED_INDEX).catch(() => undefined)) as string[] | undefined) ?? []
-  if (index[index.length - 1] === key) return
-  const next = [...index.filter(k => k !== key), key]
-  for (const old of next.slice(0, Math.max(0, next.length - SAVED_MAX))) await $.store.delete(old).catch(() => undefined)
-  await $.store.set(SAVED_INDEX, next.slice(-SAVED_MAX))
+  // Marked only once the write landed, so a refused write is tried again at the next settle.
+  lastSaved = seen
+}
+
+// The stored pane- keys, each value with its save time, are the one record of what is saved: sessions save with no
+// lock, so each save reads every pane and brings them back within both limits, the oldest first.
+async function makeRoom($: EngineInterface, key: string, size: number): Promise<void> {
+  const keys = await $.store.keys().catch(() => [] as string[])
+  if (keys.includes(OLD_INDEX)) await $.store.delete(OLD_INDEX).catch(() => undefined)
+  const others: { key: string; at: number; size: number }[] = []
+  for (const k of keys) {
+    if (!k.startsWith('pane-') || k === key) continue
+    const v = (await $.store.get(k).catch(() => undefined)) as { at?: unknown } | undefined
+    others.push({ key: k, at: typeof v?.at === 'number' ? v.at : 0, size: JSON.stringify(v ?? null).length })
+  }
+  others.sort((a, b) => a.at - b.at)
+  let count = others.length + 1
+  let total = others.reduce((n, o) => n + o.size, size)
+  for (const o of others) {
+    if (count <= SAVED_MAX && total <= SAVED_BYTES) return
+    await $.store.delete(o.key).catch(() => undefined)
+    count -= 1
+    total -= o.size
+  }
+}
+
+// The session archives itself: its saved pane goes before the call runs, as the app may end the session before the
+// call returns.
+export async function dropSavedPane($: EngineInterface): Promise<void> {
+  await update($, archived, () => true)
+  const key = await savedKey($)
+  if (key !== null) await $.store.delete(key).catch(() => undefined)
+}
+
+// The archive failed, or the person wrote again (a message restores an archived session): the pane is saved again.
+export async function keepSavedPane($: EngineInterface): Promise<void> {
+  if (!(await read($, archived).catch(() => false))) return
+  await update($, archived, () => false)
+  lastSaved = ''
+  await savePane($).catch(() => undefined)
 }
 // After every fact that can change a status: settle the running times and save the pane. Answers whether anything runs or counts.
 export async function settle($: EngineInterface): Promise<boolean> {
@@ -276,6 +319,8 @@ async function markOutOfDate($: EngineInterface, f: Fresh): Promise<void> {
 // After each main-loop tool call other than the pane's own: counts it, opens the pane at the 5th call with no agent
 // state, and sends the stale reminder. Answers the one line to add to the agent's next step, or null.
 export async function afterToolCall($: EngineInterface): Promise<string | null> {
+  // A headless session gets no pane and no reminders: nothing is counted, built or opened.
+  if (await read($, headless)) return null
   const at = await nowOf($)
   const stored = await read($, summary)
   // What the committed run of the updater decided (update may run it again on a write race).
@@ -326,8 +371,6 @@ export async function afterToolCall($: EngineInterface): Promise<string | null> 
     }
   }
   await markOutOfDate($, f)
-  // A headless session gets no pane and no reminders.
-  if (await read($, headless)) return null
   // Where the marker keeps the steps current, the pane asks the agent for nothing more than its first state.
   if (out.line !== null && out.line !== FIRST_REMINDER && (await markerRuns($))) return null
   return out.line

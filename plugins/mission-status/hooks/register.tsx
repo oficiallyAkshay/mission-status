@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Job, Summary, Task, Wakeup } from '../types'
 import { RULE, UPDATE_TOOL, applyGoal, goalOf, CAP_BYTES, applyPlan, applyUpdate, argsOf, bytesOf, checkUpdate, idOf, normalize, parentLoops, refusalOf, stepsStarted, PR_MAKERS, prRefsIn, prRefsInLines, branchesIn, unionRefs, byteLength, skillSteps, TEMPLATES_KEY, asTemplates, templatesLine } from './model'
 import { paneSeen, poll } from './readers'
-import { CLOCK_MS, PANE, savedKey, TICK_MS, TITLE, afterToolCall, agentUpdated, addJob, applyWakeup, jobsAtTurnEnd, stopJob, atTurnEnd, noteSteps, noteTurnEnd, noteTurnStart, settle, heldReasons, noteEvent, tick, tickIfTimer } from './store'
+import { CLOCK_MS, PANE, savedKey, dropSavedPane, keepSavedPane, TICK_MS, TITLE, afterToolCall, agentUpdated, addJob, applyWakeup, jobsAtTurnEnd, stopJob, atTurnEnd, noteSteps, noteTurnEnd, noteTurnStart, settle, heldReasons, noteEvent, tick, tickIfTimer } from './store'
 import { renderPane } from './view'
 import { applyNotifications } from './watches'
 import { UPDATE_SCHEMA } from './update-schema'
@@ -138,6 +138,28 @@ async function trackJob($: EngineInterface, e: { tool: unknown; agentId?: string
   } catch {}
 }
 
+// The pane's clocks, its reads and the restore: only for a session a person sees.
+async function startPane($: EngineInterface): Promise<void> {
+  for (const handle of cancels) handle.cancel()
+  cancels = [
+    $.clock.every(CLOCK_MS, () => void tickIfTimer($)),
+    $.clock.every(TICK_MS, () => {
+      // The reads, then a settle: a helper that ended or a CI read that went old changes a status with no event.
+      void poll($).then(() => settle($))
+      void scanTranscript($)
+    }),
+  ]
+  // The PRs tab: every pull request this session made, from its transcript, read from the start and then as it grows.
+  void scanTranscript($)
+  void poll($)
+  // An app restart or a resume starts with no state: take back the last saved one.
+  await restorePane($).catch(() => false)
+  if ((await read($, summary)) !== null) {
+    await paneSeen($).catch(() => undefined)
+    void openPaneAuto($, { id: PANE, title: TITLE })
+  }
+}
+
 export const register: Register = on => {
   // Each wave-1 part keeps its hooks in its own file.
   registerOnboarding(on)
@@ -155,25 +177,34 @@ export const register: Register = on => {
     await $.tool.register(UPDATE_SCHEMA)
     await $.command.register({ name: 'mission-status', description: 'Open the Mission status pane' })
     for (const handle of cancels) handle.cancel()
-    cancels = [
-      $.clock.every(CLOCK_MS, () => void tickIfTimer($)),
-      $.clock.every(TICK_MS, () => {
-        // The reads, then a settle: a helper that ended or a CI read that went old changes a status with no event.
-        void poll($).then(() => settle($))
-        void scanTranscript($)
-      }),
-    ]
-    // The PRs tab: every pull request this session made, from its transcript, read from the start and then as it grows.
-    void scanTranscript($)
-    void poll($)
-    // An app restart or a resume starts with no state: take back the last saved one.
-    await restorePane($).catch(() => false)
-    if ((await read($, summary)) !== null) {
-      await paneSeen($).catch(() => undefined)
-      void openPaneAuto($, { id: PANE, title: TITLE })
-    }
+    cancels = []
+    // A headless start (the field metrics.tsx sets the headless flag from) gets no clocks, reads or restore; the desktop
+    // app starts its sessions headless, and its attach starts them.
+    if ((e as { isInteractive?: boolean }).isInteractive !== false) await startPane($)
     return next(e)
   })
+
+  // A surface attaches: a person sees the session (metrics.tsx clears the headless flag first). The clocks start once.
+  on('session.attach', { clientId: /(?:)/, surface: /(?:)/ }, async ($, e, next) => {
+    const out = await next(e)
+    if (cancels.length === 0) await startPane($).catch(() => undefined)
+    return out
+  }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
+
+  // The session archives itself ("self"; another id has no proven link to a saved pane): its saved pane goes. A
+  // refused or failed call keeps it.
+  on('tool.call', { tool: 'mcp__ccd_session_mgmt__archive_session' }, async ($, e, next) => {
+    if ((e as unknown as { session_id?: unknown }).session_id !== 'self') return next(e)
+    await dropSavedPane($).catch(() => undefined)
+    let isArchived = false
+    try {
+      const result = await next(e)
+      isArchived = result.deny === undefined && result.isError !== true
+      return result
+    } finally {
+      if (!isArchived) await keepSavedPane($).catch(() => undefined)
+    }
+  }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
   on('tool.call', async ($, e, next) => {
     // A tool call on the main loop proves a turn runs, even when this module loaded after the turn's start (a reload,
@@ -345,8 +376,11 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     await noteTurnStart($).catch(() => undefined)
+    const said = String((e as unknown as { text?: unknown }).text ?? '')
+    // A message from the person restores an archived session, so its pane is saved again; a task notification is not one.
+    if (!/^\s*<task-notification>/.test(said)) await keepSavedPane($).catch(() => undefined)
     // A task notification that names a job: a hit on a running watch, or its end (C).
-    await update($, jobs, list => applyNotifications(list ?? [], String((e as unknown as { text?: unknown }).text ?? ''), Date.now())).catch(() => undefined)
+    await update($, jobs, list => applyNotifications(list ?? [], said, Date.now())).catch(() => undefined)
     // A /goal starts the pane with that goal, or sets the goal line of the one that runs.
     try {
       const ev = e as unknown as { text?: unknown; command?: unknown }
