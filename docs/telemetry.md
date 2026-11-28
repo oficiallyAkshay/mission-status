@@ -36,7 +36,7 @@ A headless session (claude -p, an SDK host, a helper job) sends no event. The de
 | `pane_shown` | Once per real-work session, the first time the pane is drawn | none |
 | `progress_ask` | For each prompt you type in a real-work session (prompts before the 5th tool call are held, then sent). The prompt is sorted on your Mac by the word list below; only the answer leaves it | `progress`: `yes` or `no` |
 | `project_tracked` | When the agent names the pane's project, and each time it changes to another name, in a session | `project_id`: the project name, scrambled |
-| `pr_tracked` | The first time the pane reads each pull request in a session (checked at each send) | `pr_id`: the pull request's link, scrambled |
+| `pr_tracked` | The first time the pane reads each pull request in a session, known by its link, so pull requests with the same number in two repositories count once each (checked at each send) | `pr_id`: the pull request's link, scrambled |
 | `update_accuracy` | Each time the agent updates the pane while a task-list step is in progress | `accurate`: `yes` when the agent's current stage (or a stage it marks as running in parallel) holds the step in progress, `no` otherwise |
 | `stale_reminder` | When the pane would remind the agent to update: at the 5th tool call with no update yet, after 3 new task-list steps with no update, or after 10 minutes of tool calls with no update. Once per stale stretch | `trigger`: `no_state`, `steps` or `time` |
 | `update_after_reminder` | When the agent updates after a reminder, or when 3 tool calls pass after it with no update | `followed`: `yes` when the update came within 3 tool calls, `no` otherwise; `steps`: the tool calls between the reminder and this event |
