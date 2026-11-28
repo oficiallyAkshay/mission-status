@@ -111,7 +111,9 @@ declare module 'claude-code' {
       // Ended watches the person removed from the Watches tab; they no longer show.
       watchGone: string[]
       // True once the person closed the progress pane; agent updates do not reopen it until /mission-status.
-      closedByPerson: boolean }
+      closedByPerson: boolean
+      // True once the session archived itself through the archive tool: its saved pane stays deleted until the person writes.
+      archived: boolean }
 
   }
 }
