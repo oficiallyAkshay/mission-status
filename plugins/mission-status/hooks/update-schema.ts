@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { HYPOTHESIS_STATES, ITEM_STATES, PATCH_OPS, STAGE_KEYS, TEMPLATES } from './model'
+import { HYPOTHESIS_STATES, ITEM_STATES, PATCH_OPS, TEMPLATES } from './model'
 
 // The update tool the agent calls: its description and input schema (register.tsx registers it).
 export const UPDATE_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = {
@@ -8,7 +8,7 @@ export const UPDATE_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] =
     'Mission status pane: send the whole state; the pane redraws it in place. Call it at every meaningful change, in ' +
     'place of a count line in the chat. Write all text in ASD-STE100 Simplified Technical English: each sentence has a ' +
     'subject and a verb, in the active voice and the present tense, about 20 words at most. Labels are one to four words. ' +
-    'Every count has a denominator m where one exists. The first call sends project, stage and phase; later calls send only what changed. ' +
+    'Every count has a denominator m where one exists. The first call sends project, phase, and a template or phases; later calls send only what changed. ' +
     'The cap is 32 KB; an update that fails keeps the last good view and returns the errors.',
   inputSchema: {
     type: 'object',
@@ -106,17 +106,11 @@ export const UPDATE_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] =
         description:
           'One or two full sentences on the goal, for example: The pane shows the live counts beside the chat. The chat shows only the items that need you.',
       },
-      stage: {
-        type: 'string',
-        enum: STAGE_KEYS,
-        // Kept for one release: template replaces it.
-        description: 'Replaced by template, and kept for one release. plan, build, review or ship picks the feature template; fix picks bug-fix; cause: Reproduce, Test causes, Confirm cause, Fix, Learn.',
-      },
       phase: { type: 'number', description: 'Index of the current stage, from 0. The count of stages means all are done.' },
-      symptom: { type: ['string', 'null'], description: 'For fix and cause: one sentence on what goes wrong.' },
+      symptom: { type: ['string', 'null'], description: 'For a bug: one sentence on what goes wrong. It shows with any stages. null clears it.' },
       hypotheses: {
         type: 'array',
-        description: 'For cause: each suspected cause and its state.',
+        description: 'For a bug: each suspected cause and its state. It shows with any stages. An empty list clears it.',
         items: {
           type: 'object',
           properties: { text: { type: 'string' }, state: { type: 'string', enum: HYPOTHESIS_STATES } },
