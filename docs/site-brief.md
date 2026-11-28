@@ -14,7 +14,7 @@ The build brief for the mission-status site (Hastkala, page-skeletons section 8 
 | Owned motif | The pane itself: the stage track, the stage cards and the "Done when" gate lines, drawn by the plugin's own `bars.ts`. |
 | Palette | Warm paper and ink for the page; the pane keeps its own dark look; one accent, the pane's purple `#8B7CF6`; green only for done. The site studio's no-purple check is skipped on purpose: Hastkala SX07 takes the product's own colour. |
 | Type | The system sans (San Francisco on a Mac), one family, 800 for the headline. No web font to load. |
-| Proof | The demo runs the real drawing code. Every number on the page is from a sample session and is labelled "sample". |
+| Proof | The demo runs the real drawing code. |
 | Not on the page | Pricing, sign-up, testimonials, "we". The footer keeps the build and security badges (owner, 2026-11-25). |
 | Share card | The Claude desktop window with the chat beside the pane, as in the hero, so the card reads as a plugin inside the app and not a standalone app (owner, 2026-11-25). Drawn by `scripts/social-card.mjs`. |
 | States | No script: a still of the pane. Reduced motion: no auto-play, no scrolling chat; stages change only on click. |
