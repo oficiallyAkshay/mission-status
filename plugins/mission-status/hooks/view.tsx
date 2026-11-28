@@ -9,7 +9,7 @@ import { type NodeStatus, type Timing, itemKey, stageKey, timeOf } from './machi
 import { openDoc } from './doc'
 import { watchRows } from './watches'
 import { blocks, durationOf, SPACE, SUBTEXT, ACCENT_TEXT } from './blocks'
-import { type Region, type StageState, agoOf, STALE_MS, isWebUrl, header, prsTab, progressTab, runbookTab, watchesTab } from './regions'
+import { type Region, type StageState, agoOf, isWebUrl, header, prsTab, progressTab, runbookTab, watchesTab } from './regions'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
 const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Live | null, { shape: 'live' })
@@ -59,8 +59,8 @@ export async function openArtifact($: EngineInterface, url: string): Promise<voi
     await $.prompt.submit({ text: `Open this artifact in the app with the Artifact tool, action open, and say nothing else: ${url}` } as never).catch(() => undefined)
 }
 
-// Kept here for the callers that read them from the view.
-export { agoOf, STALE_MS }
+// Kept here for the callers that read it from the view.
+export { agoOf }
 
 export async function renderPane($: EngineInterface, e: Extract<RenderInput, { component: 'Pane' }>) {
     const ui = $.ui.resolve(e)

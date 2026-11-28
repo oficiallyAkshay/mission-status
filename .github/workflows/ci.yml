@@ -19,7 +19,8 @@ env:
 
 jobs:
   # Everything that reads the tree without running the plugin: workflow lint,
-  # workflow security, hash pins, and secrets over the whole history.
+  # workflow security, hash pins, secrets over the whole history, and the
+  # plugin version.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -62,6 +63,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # A pull request that changes the plugin must raise its version: every
+      # merged plugin change is a release. Other events have nothing to compare.
+      # It runs even when an earlier step failed, so its result always shows.
+      - name: the plugin version moves with the plugin
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-version.sh "${BASE}" "${HEAD}"
+
   # The plugin's own checks, with the engine's own commands: the manifest and
   # what the hooks call through `claude plugin validate`, and the test files
   # through `claude plugin test`. Neither needs a login. Neither type-checks:
@@ -88,30 +99,11 @@ jobs:
       - name: test
         run: claude plugin test plugins/mission-status
 
-  # A pull request that changes the plugin must raise its version: every merged
-  # plugin change is a release. Other events have nothing to compare.
-  version:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: the plugin version moves with the plugin
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/check-version.sh "${BASE}" "${HEAD}"
-
   # The one context the branch ruleset requires. It exists on every run and
   # fails unless every job it needs succeeded, so a skipped or cancelled job
   # can never pass for green.
   ci:
-    needs: [checks, test, version]
+    needs: [checks, test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

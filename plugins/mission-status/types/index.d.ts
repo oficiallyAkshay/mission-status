@@ -7,7 +7,6 @@ export type Item = { id?: string; phase: number; name: string; status: ItemStatu
 // stepsParallel: the sub-steps run at the same time. stepsSent/stepSent: an item's steps and step as sent, kept when an
 // entry was promoted to a child item. promoted: the item was made from its parent's steps, not sent by the agent.
 export type StepEntry = string | { name: string; steps?: StepEntry[]; status?: ItemStatus; note?: string }
-export type StepStatus = 'done' | 'now' | 'next'
 export type HypothesisState = 'open' | 'testing' | 'ruled out' | 'confirmed'
 export type Hypothesis = { text: string; state: HypothesisState }
 export type CardLink = { phase: number | null; item: string | null; label: string; href: string }
@@ -69,8 +68,8 @@ export type Fresh = {
 }
 // The marker's kept marks (marker.ts): a mark per item id, and the failed calls in a row.
 export type Marks = { marks: Record<string, { status: 'done' | 'now' | 'failed' | 'needs'; at: number }>; fails: number }
-// prs: the pull requests this session counted, by number, kept on the device; never sent.
-export type MetricsSession = { calls: number; realWork: boolean; paneSent?: boolean; project?: string | null; prs?: number[] }
+// prs: the pull requests this session counted, by link, kept on the device; never sent.
+export type MetricsSession = { calls: number; realWork: boolean; paneSent?: boolean; project?: string | null; prs?: string[] }
 export type Task = { name: string; status: 'done' | 'now' | 'next'; phase: number; since?: number | null; doneAt?: number | null; seenAt?: number | null }
 // Running time per node (machine.ts): ms counted, and the time it last became running, or null.
 export type Runs = Record<string, { ms: number; from: number | null }>
