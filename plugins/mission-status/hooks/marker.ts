@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, SessionMessage } from 'claude-code'
-import type { Item, ItemStatus, Marks, Summary } from '../types'
+import type { Item, ItemStatus, Marks } from '../types'
 import { UPDATE_TOOL, idOf } from './model'
 import { deriveNow } from './store'
 
@@ -66,13 +66,12 @@ export function callLine(tool: string, input: Record<string, unknown>): string |
 const lastLine = (text: string): string => flat(text.split('\n').map(l => l.trim()).filter(Boolean).at(-1) ?? '')
 const flat = (t: string) => t.replace(/\s+/g, ' ').slice(0, 200)
 
-// The agent's items the machine shows open: the only items a mark can change. The machine's merge keeps the agent's
-// items first and in order, with their status after bound steps, merged pull requests and kept marks.
+// The agent's items the machine shows open: the only items a mark can change. The merge puts task-list steps among the
+// agent's items, so a step is known by its task: id (an agent item may not take that id space), not by its place.
 export type Open = { id: string; name: string; status: ItemStatus }
-export function openItems(s: NonNullable<Summary>, items: Item[]): Open[] {
+export function openItems(items: Item[]): Open[] {
   return items
-    .slice(0, s.items.length)
-    .filter(x => x.status !== 'done')
+    .filter(x => x.status !== 'done' && !x.id?.startsWith('task:'))
     .map(x => ({ id: x.id ?? idOf(x.name), name: x.name, status: x.status }))
 }
 
@@ -166,7 +165,7 @@ export async function markTick($: EngineInterface): Promise<void> {
     if (!Array.isArray(rows)) return
     const calls = toolCalls(rows)
     if (calls.lastId === '' || (calls.lastId === lastId && !pending)) return
-    const open = openItems(machine.s, machine.items)
+    const open = openItems(machine.items)
     if (open.length === 0) return
     lastId = calls.lastId
     const r = await $.model.complete({ model: MODEL, prompt: buildPrompt(open, calls.lines), system: SYSTEM, maxTokens: MAX_TOKENS, effort: 'low', timeoutMs: TIMEOUT_MS }).catch(() => null)
