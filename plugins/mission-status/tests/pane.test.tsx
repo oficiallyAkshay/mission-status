@@ -603,6 +603,33 @@ test('a background shell job shows in the Watching section while it runs, and st
   await after.unmount()
 })
 
+test('Watching shows the watch items the merge took off the cards: a watch-named checklist step, and a watch item whose step is done as ended', async ($, on) => {
+  await start($, on)
+  await send($, {
+    project: 'P',
+    phases: ['Build', 'Ship'],
+    phase: 0,
+    items: [
+      { phase: 0, name: 'Code', status: 'now' },
+      { phase: 0, name: 'Watch CI on the pull request', status: 'now' },
+      { phase: 0, name: 'Wait for the deploy', status: 'next', taskStep: 'Deploy to staging' },
+    ],
+  })
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Monitor the error rate', status: 'in_progress' }, { content: 'Deploy to staging', status: 'completed' }] } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // On Progress, no card draws a watch item.
+  expect(await svgAlt(ui, /^(Monitor the error rate|Watch CI on the pull request|Wait for the deploy): /)).toBeFalsy()
+  await ui.press({ key: 'tab-watches' })
+  // The checklist step named for monitoring shows in Watching.
+  expect(await svgAlt(ui, /^Monitor the error rate: running$/)).toBeTruthy()
+  // The watch item the agent sent still shows.
+  expect(await svgAlt(ui, /^Watch CI on the pull request: running$/)).toBeTruthy()
+  // Its bound step is done, so the watch item shows as ended, not with the agent's old status.
+  expect(await svgAlt(ui, /^Wait for the deploy: hit /)).toBeTruthy()
+  expect(await svgAlt(ui, /^Wait for the deploy: running$/)).toBeFalsy()
+  await ui.unmount()
+})
+
 test('Progress shows no watch cards; the Watches tab shows every watch, and Remove ended clears the ended ones', async ($, on) => {
   on('tool.call', { tool: 'Bash' }, (_: unknown, e: { description: string }) => ({ result: `Command running in background with ID: ${e.description}. Output is being written to: /tmp/x` }))
   await start($, on)

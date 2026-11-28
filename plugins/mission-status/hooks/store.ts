@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Fresh, Item, Job, Live, Marks, Runs, Summary, Task, Wakeup } from '../types'
 import { keepEnded, outputPathOf } from './watches'
-import { type Derived, type Facts, derive, itemKey, mergeItems, stageKey } from './machine'
+import { type Derived, type Facts, derive, itemKey, mergeAll, stageKey } from './machine'
 import { MAX_FAILS } from './marker'
 import { AUTO_OPEN_CALLS, CHECK_MS, checkLine, FIRST_REMINDER, TURN_TEXT, HOLD_TEXT, IGNORED_AFTER, IGNORED_LIMIT, REMINDER, REMIND_MS, STALE_STEPS, autoSummary, normalize } from './model'
 
@@ -102,7 +102,7 @@ export function hostOf(s: NonNullable<Summary>, items: Item[]): string | null {
 }
 
 // Everything the machine reads, from the stores, and its derive.
-export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Summary>; items: Item[]; d: Derived; facts: Facts } | null> {
+export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Summary>; items: Item[]; watches: Item[]; d: Derived; facts: Facts } | null> {
   const s = normalize(await read($, summary))
   if (s === null) return null
   const steps = (await read($, tasks)) ?? []
@@ -117,9 +117,9 @@ export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Su
     ci: (l as { ci?: Facts['ci'] } | null)?.ci ?? {},
     marks: m?.marks ?? {},
   }
-  const items = mergeItems(s, steps, base)
+  const { cards: items, watches } = mergeAll(s, steps, base)
   const facts = { ...base, hostKey: hostOf(s, items) }
-  return { s, items, d: derive(s, items, facts), facts }
+  return { s, items, watches, d: derive(s, items, facts), facts }
 }
 
 // The running time: a node that runs now has a start; a node that stopped adds its span. Idempotent: a second run at

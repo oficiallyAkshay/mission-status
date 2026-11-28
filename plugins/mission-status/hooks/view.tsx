@@ -7,7 +7,7 @@ import { findRef, workOrder } from './model'
 import { deriveNow, FRESH0 } from './store'
 import { type NodeStatus, type Timing, itemKey, stageKey, timeOf } from './machine'
 import { openDoc } from './doc'
-import { isWatchItem, watchRows } from './watches'
+import { watchRows } from './watches'
 import { blocks, durationOf, SPACE, SUBTEXT, ACCENT_TEXT } from './blocks'
 import { type Region, type StageState, agoOf, STALE_MS, isWebUrl, header, prsTab, progressTab, runbookTab, watchesTab } from './regions'
 
@@ -105,7 +105,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     const upd = await safe(read($, updateState), null)
     const auto = await safe(read($, autoUpdate), null)
     // The state machine decides every status (machine.ts): the view only draws it, so no two parts can disagree.
-    const { items: allItems, d: machine, facts } = dn as NonNullable<typeof dn>
+    const { items: allItems, watches: watchItems, d: machine, facts } = dn as NonNullable<typeof dn>
     const runs = (await safe(read($, runsAtom), {} as Runs)) ?? {}
     const seen = (await safe(read($, seenAtom), 0)) ?? 0
     // A node's running time: what it counted before, plus the span it runs now.
@@ -162,7 +162,8 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
       jobs: (await safe(read($, jobsAtom), [])) ?? [],
       helpers: helpersAll,
       agent: s.watches ?? [],
-      items: s.items.filter(x => isWatchItem(x, s.items)),
+      // The watch items the merge took off the cards, with their merged status (machine.ts mergeAll).
+      items: watchItems,
       wakeups: (await safe(read($, wakeupsAtom), [])) ?? [],
       at: t,
     }).filter(w => w.endedAt === null || !gone.includes(w.id))
