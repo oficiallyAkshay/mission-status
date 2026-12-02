@@ -12,8 +12,25 @@ A Claude Code mod: a live progress pane beside the chat in the Claude desktop ap
 - `$` may be passed only to function declarations across files, never to an arrow function bound to a const.
 - Each file declares the stored values (atoms) it reads, with the same plugin and key; atoms are not imported.
 - Two hooks on one event need different matchers.
-- An `Svg` with an empty `alt` is dropped on the desktop. A variable named `h` hides the JSX factory.
+- A variable named `h` hides the JSX factory.
 - Drawings get ids from a hash of their input, so an unchanged drawing does not flicker.
+
+## What the desktop app does
+
+Read this before the first look change: a headless browser shows none of it. A test named below fails on the form. A desktop observation was seen in the app and has no test.
+
+| Fact | Source |
+|---|---|
+| An `Svg` with an empty or blank `alt` is dropped. | Test `desktop forms: an empty description, ...` in `tests/pane.test.tsx` |
+| A drawing whose source has a fixed pixel width is stretched to its column, so a badge turns oval. Give the drawing the same `width` in pixels. `alignItems="stretch"` on a box is fine. | Commit 7bf9e4c; tests `desktop forms: ...` and `badges and trunk lines draw at a fixed 16 px width, ...` |
+| A tall drawing (more than 100 px) grows its row. Put it out of the flow, in a box with `overflow="hidden"`. | Commit a50c493, reverted by 4b8f429; comment on `Trunk` in `hooks/blocks.tsx`; test `desktop forms: ...` |
+| The scroll range is measured in text rows, and a drawing can be taller than its rows. Scroll a long pane to its end. | Desktop observation, 2026-11-24 (commit 4f194b5); the bottom space it added was removed the same day, as the pane then scrolled to its end (commit 72c6267) |
+| A border is a hairline, not a cell, and is not animated. An empty box with a border draws a box, not a line. | Comments on `Card` and `Tabs` in `hooks/blocks.tsx`; no animation: desktop observation, 2026-11-25 |
+| A rule or divider cannot pass the pane's side padding: what is drawn past the content is clipped at about 8 px. | Comment in `Tabs` in `hooks/blocks.tsx` (commit c6a3fe0): a margin of -4 and one of -20 stop at the same place |
+| A button has no shape or padding setting. The app's hover is a see-through layer on top, so no square color hides it. The nearest accepted look is a square drawn under the button. | Comments in `Tabs` in `hooks/blocks.tsx` (commit c6a3fe0); accepted look: desktop observation, 2026-11-26 |
+| Only a `Button` is clickable (a `Link` only opens its address). | Desktop observation, 2026-11-26 |
+| The pane title label is drawn by the app and is outside this repository. | Desktop observation, 2026-11-26 |
+| A grey or size read from one theme's screenshot must be a theme token, or the other theme breaks. | Desktop observation, 2026-11-26 |
 
 ## Checks
 

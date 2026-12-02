@@ -76,6 +76,8 @@ The script validates the plugin, type-checks it when `CC_TYPES` names the engine
 
 To see the pane while you work, copy the plugin into a session's mods folder with `scripts/sync-dev.sh <folder>`. The desktop app reloads it when the turn ends.
 
+Before you change how the pane looks, read [what the desktop app does](../AGENTS.md#what-the-desktop-app-does): it draws some forms differently from a browser.
+
 ## Rules for a pull request
 
 - Raise `version` in `plugins/mission-status/.claude-plugin/plugin.json` when you change the plugin. CI fails otherwise, and each merged version becomes a release.
