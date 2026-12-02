@@ -15,6 +15,7 @@ import { registerUpdate } from './update'
 import { registerDoc } from './doc'
 import { registerMarker } from './marker'
 import { registerQuiet } from './quiet'
+import { endStamp, recordStamp } from './stamp'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
 // True once the person closed the progress pane (surface.ts openPaneAuto); /mission-status clears it.
@@ -175,6 +176,7 @@ export const register: Register = on => {
   registerQuiet(on)
 
   on('session.start', async ($, e, next) => {
+    await recordStamp($).catch(() => undefined)
     // A new or resumed session starts with no turn running, no background work and no question open.
     await update($, turnOpen, () => false).catch(() => undefined)
     await update($, background, () => false).catch(() => undefined)
@@ -276,6 +278,7 @@ export const register: Register = on => {
   on('session.end', { reason: /(?:)/ }, async ($, e, next) => {
     await update($, turnOpen, () => false).catch(() => undefined)
     await update($, waiting, () => false).catch(() => undefined)
+    await endStamp($, String(e.reason)).catch(() => undefined)
     await settle($)
     return next(e)
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
