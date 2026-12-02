@@ -3,9 +3,9 @@ import { ACCENT } from './store'
 import { pulseWidth, stepPulseSvg, stripSvg } from './bars'
 import { cap } from './model'
 
-// The app's own button hover grey, read from the desktop app in dark mode (25 under it becomes 42). The open tab is
-// filled with it, and a hover fills the others with it.
-const TAB_HOVER = '#2A2A2A'
+// A see-through mid grey: one step lighter than a dark pane, one step darker than a light one. It fills a quiet chip,
+// the open tab and the hover of every tab.
+const FILL = 'rgba(128, 128, 128, 0.16)'
 
 // The pane's building blocks. Every region of the pane is drawn from these, so every row lines up by construction:
 // one badge column, one title column that grows, one meta column on the right (times, CI, the PR chip) and one
@@ -42,7 +42,7 @@ export function durationOf(ms: number): string {
 const CHIP = {
   on: { bg: ACCENT, ink: '#FFFFFF' },
   done: { bg: 'rgba(139, 124, 246, 0.22)', ink: '#B7ADFF' },
-  quiet: { bg: 'rgba(128, 128, 128, 0.16)', ink: undefined },
+  quiet: { bg: FILL, ink: undefined },
   link: { bg: 'rgba(139, 124, 246, 0.18)', ink: '#B7ADFF' },
 } as const
 export type ChipTone = keyof typeof CHIP
@@ -211,7 +211,7 @@ export function blocks(els: Els, draw: Draw) {
           // padding, size or corner setting. Plain spaces may be trimmed.
           const label = `\u2002\u2002${t.icon} ${t.label}\u2002\u2002`
           return (
-            <Box key={`tab:${t.key}`} flexShrink={0} flexDirection="column" alignItems="center" backgroundColor={t.on ? TAB_HOVER : undefined} hover={{ backgroundColor: TAB_HOVER }}>
+            <Box key={`tab:${t.key}`} flexShrink={0} flexDirection="column" alignItems="center" backgroundColor={t.on ? FILL : undefined} hover={{ backgroundColor: FILL }}>
               {/* The open tab is the filled square, so its mark is exactly the tab's width (a drawn underline could
                   only guess the button's width). A square hover fills the other tabs, padding above and below the
                   button included; the app's own rounded highlight still draws on top of the button. */}

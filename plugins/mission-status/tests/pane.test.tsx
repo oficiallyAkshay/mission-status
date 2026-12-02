@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { badgeSvg, exitSvg, LIGHT, needsBadgeSvg, pulseWidth, stepPulseSvg, stripSvg, textWidth, trackSvg, waitsLineSvg } from '../hooks/bars'
+import { blocks } from '../hooks/blocks'
 import { brokenRules, derive, type Facts, mergeItems, NO_FACTS } from '../hooks/machine'
 import { age, applyPlan, cap, normalize } from '../hooks/model'
 import { prRecordOf } from '../hooks/readers'
@@ -39,6 +40,8 @@ const start = async ($: any, on: any, agents: unknown[] = [], skipProcess = fals
 }
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 const text = async (ui: any, re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text
+// The quiet chip's see-through grey, which fills the open tab and each tab's hover.
+const TAB_FILL = 'rgba(128, 128, 128, 0.16)'
 
 test('a pane the agent has not filled says it waits for the agent', async ($, on) => {
   on('tool.call', () => ({ result: 'ok' }))
@@ -84,9 +87,31 @@ test('no stage bar: the tabs stand under the header, and the open tab is filled 
   expect(await svgAlt(ui, /^Stage \d+ of \d+/)).toBeFalsy()
   const tabs = await ui.findAll({ type: 'Box' })
   const box = (k: string) => tabs.find((x: any) => x.key === `tab:${k}`) as any
-  expect(box('tab-progress')?.props?.backgroundColor).toBe('#2A2A2A')
+  expect(box('tab-progress')?.props?.backgroundColor).toBe(TAB_FILL)
   expect(box('tab-prs')?.props?.backgroundColor).toBeUndefined()
   await ui.unmount()
+})
+
+test('tab fill: the open tab and every hover use the quiet chip grey, which lightens a dark pane and darkens a light one', async () => {
+  // Drawn from the blocks: a mounted pane's tree leaves a Box's hover out.
+  const el = 'Box' as any
+  const ui = blocks({ Box: el, Text: el, Button: el, Link: el }, () => null)
+  const chip = ui.Chip({ id: 'c', label: 'C', tone: 'quiet' }) as any
+  expect(chip.props.backgroundColor).toBe(TAB_FILL)
+  const strip = ui.Tabs({ id: 't', tabs: [
+    { key: 'a', label: 'A', icon: 'x', on: true, onPress: () => undefined },
+    { key: 'b', label: 'B', icon: 'x', on: false, onPress: () => undefined },
+  ] }) as any
+  const [open, other] = strip.children[0].children
+  expect(open.hover.backgroundColor).toBe(TAB_FILL)
+  expect(other.hover.backgroundColor).toBe(TAB_FILL)
+  expect(open.props.backgroundColor).toBe(TAB_FILL)
+  expect(other.props.backgroundColor).toBeUndefined()
+  // The drawn fill laid over a grey: one step up on dark, one step down on light.
+  const [grey = NaN, , , alpha = NaN] = (String(open.props.backgroundColor).match(/[\d.]+/g) ?? []).map(Number)
+  const over = (under: number) => Math.round(grey * alpha + under * (1 - alpha))
+  expect(over(25)).toBe(41)
+  expect(over(255)).toBe(235)
 })
 
 test('a done stage folds to one line; its + opens the full card again', async ($, on) => {
@@ -372,7 +397,7 @@ test('runbooks: one runbook is a Runbook tab beside Progress; each step carries 
   const buttons = await ui.findAll({ type: 'Button' })
   // Every tab is the same native button; the open one is the primary button.
   const boxes = (await ui.findAll({ type: 'Box' })) as any[]
-  expect(boxes.find(x => x.key === 'tab:tab-progress')?.props?.backgroundColor).toBe('#2A2A2A')
+  expect(boxes.find(x => x.key === 'tab:tab-progress')?.props?.backgroundColor).toBe(TAB_FILL)
   expect(boxes.find(x => x.key === 'tab:tab-release')?.props?.backgroundColor).toBeUndefined()
   expect(buttons.some(x => x.key === 'tab-release' && String(x.props?.label).trim() === '☰ Runbook')).toBe(true)
   expect(await text(ui, /^P$/)).toBe('P')
@@ -474,7 +499,7 @@ test('PRs tab: a pull request the session makes is listed with its state, and it
   expect(await text(ui, /^\d+ (merged|open|draft|conflict|closed)/)).toBeUndefined()
   await ui.press({ key: 'open-pr-acme/app#9' })
   // An open card shows two tabs, CI first and open by default; no Details tab.
-  expect(((await ui.findAll({ type: 'Box' })) as any[]).some(x => /^tab:.*-b-ci$/.test(String(x.key)) && x.props?.backgroundColor === '#2A2A2A')).toBe(true)
+  expect(((await ui.findAll({ type: 'Box' })) as any[]).some(x => /^tab:.*-b-ci$/.test(String(x.key)) && x.props?.backgroundColor === TAB_FILL)).toBe(true)
   expect((await ui.findAll({ type: 'Button' })).some(x => String(x.key).endsWith('-b-details'))).toBe(false)
   await ui.unmount()
 })
