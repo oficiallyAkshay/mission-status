@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { brokenRules, derive, type Facts, itemKey, itemRule, mergeItems, NO_FACTS, type NodeStatus, type StageStatus, stageRule, timeOf } from '../hooks/machine'
 import { openItems } from '../hooks/marker'
-import { applyGoal, applyPlan, applyUpdate, goalOf, asTemplates, CAP_BYTES, CHECK_MS, FIRST_REMINDER, HOLD_TEXT, prRefsInTranscript, REMINDER, REMIND_MS, RULE, skillSteps, templatesLine, TURN_TEXT } from '../hooks/model'
+import { applyGoal, applyPlan, applyUpdate, autoSummary, goalOf, asTemplates, CAP_BYTES, CHECK_MS, HOLD_TEXT, prRefsInTranscript, REMINDER, REMIND_MS, RULE, skillSteps, templatesLine, TURN_TEXT } from '../hooks/model'
 import { addJob, applyWakeup, hostOf, jobsAtTurnEnd, settleRuns, stopJob } from '../hooks/store'
 import { UPDATE_SCHEMA } from '../hooks/update-schema'
 import { applyNotifications, applyOutput, isWatchItem, jobName, spark, trendWord, watchRows } from '../hooks/watches'
@@ -34,6 +34,7 @@ const start = async ($: any, on: any) => {
   on('tool.call', () => ({ result: 'ok' }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
 }
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 // The test reads the plugin's state as the engine stores it: the last value the plugin wrote under each key.
@@ -78,21 +79,22 @@ test('the first state needs project and phase', async ($, on) => {
   const r = await send($, { stage: 'build' })
   expect(r.deny).toMatch(/the first state needs project/)
   expect(r.deny).toMatch(/the first state needs phase/)
-  // A refused write keeps the empty default: no state.
-  expect((await state($, 'summary')) ?? null).toBeNull()
+  // A refused write keeps the state the start built.
+  expect((await state($, 'summary')).waitingForAgent).toBe(true)
 })
 
 test('every write carries a version; an older agent version never replaces a newer one', async ($, on) => {
   await start($, on)
   const one = await send($, { ...BASE, version: 1, goalLine: 'one' })
-  expect(one.result).toMatch(/version 1/)
+  // The start's own write is version 1.
+  expect(one.result).toMatch(/version 2/)
   await send($, { ...BASE, version: 3, goalLine: 'three' })
-  expect((await state($, 'summary')).version).toBe(2)
+  expect((await state($, 'summary')).version).toBe(3)
   const late = await send($, { ...BASE, version: 2, goalLine: 'two' })
   expect(late.deny).toMatch(/version 2 is older than the stored version 3/)
   expect((await state($, 'summary')).goalLine).toBe('three')
   await send($, { ...BASE, goalLine: 'no version' })
-  expect((await state($, 'summary')).version).toBe(3)
+  expect((await state($, 'summary')).version).toBe(4)
 })
 
 test('items carry stable ids; patches add, change and remove one item', async ($, on) => {
@@ -258,6 +260,7 @@ test('repo: the Merge card reads git in the repository the agent names', async (
   on('tool.call', () => ({ result: 'ok' }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   expect(String((await send($, { project: 'P', phase: 0, repo: 'relative/path' })).deny)).toContain('absolute')
   expect((await send($, { project: 'P', phase: 0, repo: '/work/other-repo' })).deny).toBeUndefined()
   expect((await state($, 'summary')).repo).toBe('/work/other-repo')
@@ -326,6 +329,7 @@ const start = async ($: any, on: any) => {
   on('classic.Stop', () => ({}))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   return { clock, opened }
 }
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
@@ -352,39 +356,17 @@ test('after a context compaction the standing rule goes back into the agent cont
   expect((await $.classic.SessionStart({ source: 'startup' })).additionalContext ?? []).not.toContain(RULE)
 })
 
-test('the 5th tool call with no agent state opens the pane from the task list, waiting for the agent, and reminds at once', async ($, on) => {
-  const { opened } = await start($, on)
-  await plan($, {
-    items: [
-      { content: 'Read the plan', status: 'completed' },
-      { content: 'Build the schema', status: 'in_progress' },
-      { content: 'Write the tests', status: 'pending' },
-    ],
-  })
-  for (let k = 0; k < 3; k++) expect(ctx(await bash($))).toEqual([])
-  expect(await state($, 'summary')).toBeUndefined()
-  const fifth = await bash($)
-  expect(ctx(fifth)).toEqual([FIRST_REMINDER])
+test('the start\'s state waits for the agent; the agent\'s first state clears the mark and replaces the one Work stage', async ($, on) => {
+  await start($, on)
   const s = await state($, 'summary')
   expect(s.template).toBe('custom')
-  expect(s.phases).toEqual(['Read the plan', 'Build the schema', 'Write the tests'])
-  expect(s.phase).toBe(1)
+  expect(s.phases).toEqual(['Work'])
   expect(s.waitingForAgent).toBe(true)
-  expect(opened).toContain('progress')
-  expect((await state($, 'tasks')).map((x: any) => x.phase)).toEqual([0, 1, 2])
-  expect(ctx(await bash($))).toEqual([])
-  // The agent's first state clears the mark.
+  for (let k = 0; k < 6; k++) expect(ctx(await bash($))).toEqual([])
   await send($, BASE)
-  expect((await state($, 'summary')).waitingForAgent).toBe(false)
-})
-
-test('the pane does not open by itself when the agent already sent state, and helper calls do not count', async ($, on) => {
-  await start($, on)
-  for (let k = 0; k < 6; k++) await bash($, 'helper-1')
-  expect(await state($, 'summary')).toBeUndefined()
-  await send($, BASE)
-  for (let k = 0; k < 5; k++) expect(ctx(await bash($))).toEqual([])
-  expect((await state($, 'summary')).waitingForAgent).toBe(false)
+  const after = await state($, 'summary')
+  expect(after.waitingForAgent).toBe(false)
+  expect(after.phases).toEqual(['Plan', 'Build', 'Test', 'Deploy', 'Learn'])
 })
 
 test('stale after 10 minutes of tool calls: a one-line reminder rides on the next step', { timeoutMs: 20_000 }, async ($, on) => {
@@ -809,16 +791,13 @@ test('/goal: the text after the command is the goal; /goal clear and other promp
   expect(goalOf('/goals')).toBe(null)
 })
 
-test('/goal: with no pane it starts one named for the goal; with a pane it sets only the goal line', () => {
-  const made = applyGoal(null, 'Ship the watches strip', [], 1000)
-  expect(made.summary.goalLine).toBe('Ship the watches strip')
-  expect(made.summary.project).toBe('Ship the watches strip')
-  const s = { ...made.summary, phases: ['Plan', 'Build'], items: [it('a', 0, 'done')] }
-  const next = applyGoal(s, 'A new goal', [], 2000)
-  expect(next.steps).toBe(null)
-  expect(next.summary.goalLine).toBe('A new goal')
-  expect(next.summary.phases).toEqual(['Plan', 'Build'])
-  expect(next.summary.items.length).toBe(1)
+test('/goal: with no pane it starts none; with a pane it sets only the goal line', () => {
+  expect(applyGoal(null, 'Ship the watches strip', 1000)).toBe(null)
+  const s = { ...autoSummary([], 1000).summary, phases: ['Plan', 'Build'], items: [it('a', 0, 'done')] }
+  const next = applyGoal(s, 'A new goal', 2000)
+  expect(next?.goalLine).toBe('A new goal')
+  expect(next?.phases).toEqual(['Plan', 'Build'])
+  expect(next?.items.length).toBe(1)
 })
 
 test('wakeups: a scheduled wakeup is kept with its due time, a new one replaces it, stop clears it', () => {
@@ -1097,6 +1076,7 @@ const start = async ($: any, on: any) => {
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
 }
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 // The item rows in the order the pane draws them, read from each row's badge description.
@@ -1258,7 +1238,7 @@ test('template: a name the object prototype holds is refused, not a crash', asyn
   expect(JSON.stringify(r ?? '')).toMatch(/template must be one of/)
 })
 
-test('restore: a session that starts with no state takes back the state saved before an app quit', async ($, on) => {
+test('restore: the person\'s start in a session with no state takes back the state saved before an app quit', async ($, on) => {
   // The store slot is pane- and the transcript's file name; a plain test name keeps the secret scan quiet.
   const slot = 'pane-test-session-0001'
   const saved = {
@@ -1326,7 +1306,7 @@ test('spacing: items are blocks with one gap; no row draws a spacer or a line pi
   await ui.unmount()
 })
 
-test('save: the first state the pane builds by itself and a skill runbook are saved for an app restart', async ($, on) => {
+test('save: the first state the start builds and a skill runbook are saved for an app restart', async ($, on) => {
   const slot = 'pane-test-session-0002'
   const store = new Map<string, unknown>()
   on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
@@ -1343,8 +1323,7 @@ test('save: the first state the pane builds by itself and a skill runbook are sa
   on('tool.call', { tool: 'Skill' }, () => ({ result: 'Base directory for this skill: /skills/demo\n' }))
   await start($, on)
   const saved = () => (store.get(slot) as { summary?: { project?: string; runbooks?: { id: string }[] } } | undefined)?.summary
-  // No agent state: after a few tool calls the pane builds its own first state.
-  for (let k = 0; k < 6; k++) await $.tool.call({ tool: 'Read', file_path: '/a' } as never)
+  // No agent state: the start builds the first one.
   expect(saved()?.project).toBe('This session')
   await $.tool.call({ tool: 'Skill', skill: 'demo' } as never)
   expect((saved()?.runbooks ?? []).map(r => r.id)).toContain('skill-demo')

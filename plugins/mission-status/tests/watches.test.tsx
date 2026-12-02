@@ -38,6 +38,7 @@ const boot = async ($: any, on: any, saved: Record<string, unknown> = {}) => {
     return { value: e.path === OUT ? file.text.slice(at, at + (e.length ?? file.text.length)) : '' }
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.tool.call({ tool: 'Bash', command: 'make build', description: 'Build', run_in_background: true } as never)
   // The first poll finds the file empty.
   await clock.advance(5_000)

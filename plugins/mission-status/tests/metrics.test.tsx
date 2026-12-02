@@ -5,6 +5,9 @@ import { asks, bound } from '../hooks/quiet'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
+// The person starts Mission status.
+const startIt = ($: any) => $.command.run({ command: 'mission-status', args: '' } as never)
+
 // ---- was metrics.test.tsx
 {
 // Every test runs the whole plugin, its hooks beneath the test's: the world is mocked, and every request to
@@ -30,7 +33,7 @@ type World = {
 async function start(
   $: any,
   on: any,
-  opts: { store?: Record<string, unknown>; env?: Record<string, string>; now?: number; fetch?: 'ok' | 'fail'; prs?: Record<string, Record<string, unknown>>; app?: boolean } = {},
+  opts: { store?: Record<string, unknown>; env?: Record<string, string>; now?: number; fetch?: 'ok' | 'fail'; prs?: Record<string, Record<string, unknown>>; app?: boolean; unstarted?: boolean } = {},
 ): Promise<World> {
   const bodies: Body[] = []
   const calls = { sessionId: 0, identity: 0 }
@@ -96,6 +99,7 @@ async function start(
     await $.session.start({ cwd: '/Users/someone/private-repo', surface: null, isInteractive: false })
     await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   } else await $.session.start({ cwd: '/Users/someone/private-repo', surface: 'desktop', isInteractive: true })
+  if (opts.unstarted !== true) await startIt($)
   return { bodies, clock, calls, store, state }
 }
 
@@ -287,9 +291,28 @@ test('update_accuracy: yes when the current stage holds the open task step, no w
   expect(named(w, 'update_accuracy').map(x => x.properties.accurate)).toEqual(['yes', 'no', 'yes'])
 })
 
-test('stale_reminder: at the 5th tool call with no agent state, then update_after_reminder yes within 3 steps', async ($, on) => {
+test('before the start nothing counts: no real work, no prompt sort, no drawing; the 5 calls count from the start', async ($, on) => {
+  const w = await start($, on, { store: consented, unstarted: true })
+  await prompt($, 'status?')
+  await work($, 8)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'Pane', requestId: 'progress', surface: 'desktop', props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  await ui.unmount()
+  await minute(w)
+  expect(w.bodies.length).toBe(0)
+  await startIt($)
+  await work($, 4)
+  await minute(w)
+  expect(named(w, 'session_real_work').length).toBe(0)
+  await work($, 1)
+  await minute(w)
+  expect(named(w, 'session_real_work').length).toBe(1)
+  expect(named(w, 'progress_ask').length).toBe(0)
+})
+
+test('stale_reminder: 10 minutes after the start with no agent state, then update_after_reminder yes within 3 steps', { timeoutMs: 20_000 }, async ($, on) => {
   const w = await start($, on, { store: consented })
-  await work($, 5)
+  await w.clock.advance(10 * 60_000)
+  await work($, 1)
   await work($, 2)
   await tool($, 'mcp__mission-status__update', { project: 'P', stage: 'build', phase: 0 })
   await minute(w)
@@ -573,6 +596,7 @@ const quietStart = async ($: any, on: any, state: { key: string; value: unknown 
     return <Text>{e.props.text}</Text>
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await startIt($)
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1 } as never)
 }
 const shown = async ($: any, text: string) => {
@@ -645,6 +669,7 @@ const metricsStart = async ($: any, on: any, opts: { store?: Record<string, unkn
   on('tool.call', () => ({ result: 'ok' }))
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await startIt($)
   return { bodies, state, store, clock, commands }
 }
 const work = async ($: any, n: number) => {
@@ -697,6 +722,7 @@ test('F20 doc: a ~ path is read as the expanded path', async ($, on) => {
   on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/Users/me' : undefined }))
   on('fs.read', (_: unknown, e: { path: string }) => (reads.push(e.path), { value: '# Plan' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await startIt($)
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 0, links: [{ phase: 0, label: 'Plan', href: '~/.claude/plans/a.md' }], items: [{ phase: 0, name: 'a', status: 'now' }] } as never)
   const ui = await $.ui.mount({ plugin: 'mission-status', component: 'Pane', requestId: 'mission-status-doc', props: { title: 'x', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }, surface: 'desktop' } as never)
   await ui.unmount()
@@ -739,6 +765,7 @@ test('a question is a block that ends in a question mark', () => {
 
 test('with the pane on, narration during a turn is hidden; the final message and questions show', async ($, on) => {
   await start($, on)
+  await startIt($)
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1 } as never)
   await $.turn.start({ text: 'go', turnId: 't1' } as never)
   expect(await shown($, 'Now the tests.')).toBeUndefined()

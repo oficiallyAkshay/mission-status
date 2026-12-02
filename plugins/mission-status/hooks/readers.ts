@@ -90,6 +90,11 @@ async function runGh($: EngineInterface, argv: string[]): Promise<{ out: string 
   }
 }
 
+// The person started Mission status: the pane's state is there.
+async function isStarted($: EngineInterface): Promise<boolean> {
+  return (await read($, summaryAtom).catch(() => null)) !== null
+}
+
 // The folder the agent named for the work, from the stored summary.
 async function syncRepo($: EngineInterface): Promise<Summary> {
   const sum = await read($, summaryAtom).catch(() => null)
@@ -297,7 +302,7 @@ async function readRuns($: EngineInterface, old: LiveRuns): Promise<{ runs: Live
 }
 
 // One pass of the PR reads, apart from the helpers poll: every pull request due is read at once, in parallel.
-// No gh call at all in a headless session. A failed read keeps the last record.
+// No gh call at all in a headless session or before the person's start. A failed read keeps the last record.
 // force: a new pull request or an agent update came; the pass runs now, and still reads each one at most once a minute.
 export async function pollPrs($: EngineInterface, force = false): Promise<void> {
   if (prBusy) {
@@ -320,11 +325,11 @@ export async function pollPrs($: EngineInterface, force = false): Promise<void> 
 }
 
 async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
+  if ((await read($, headless).catch(() => true)) || !(await isStarted($))) return
   const t = await nowOf($)
   loadedAt ||= t
   if (!force && (t < prNextAt || (await idleAt($, t)))) return
   prNextAt = t + PR_MS
-  if (await read($, headless).catch(() => true)) return
   const sum = await syncRepo($)
   const limited = t < holdUntil
   let made = await read($, prRefsAtom).catch(() => [] as string[])
@@ -564,6 +569,7 @@ async function readJobs($: EngineInterface): Promise<void> {
 }
 
 async function pollOnce($: EngineInterface): Promise<void> {
+  if (!(await isStarted($))) return
   await readJobs($).catch(() => undefined)
   let helpers: Helper[] = []
   try {

@@ -100,9 +100,9 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
           {readFailed ? (
             <Text color="error" wrap="wrap">The pane could not read its stored state. Press Update to ask the agent for a fresh state.</Text>
           ) : (
-            <Text color={SUBTEXT} wrap="wrap">No progress yet. The agent sends the first state at its first step of real work.</Text>
+            <Text color={SUBTEXT} wrap="wrap">No progress yet. Type /mission-status to start Mission status in this session.</Text>
           )}
-          <Button key="update-empty" label="Update" variant="primary" onPress={askUpdate} />
+          {readFailed && <Button key="update-empty" label="Update" variant="primary" onPress={askUpdate} />}
           {stamp !== null && <Text size="caption" color={SUBTEXT}>{stamp}</Text>}
         </Box>
       )

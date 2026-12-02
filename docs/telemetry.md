@@ -15,7 +15,7 @@ When the environment variable `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set,
 
 Nothing is sent until both are true: the metrics notice has been on screen at least once, and the choice is on. Before onboarding shows the switch, the choice is unset, and nothing is sent. Events are kept in memory and sent at most once a minute, as one JSON `POST` over HTTPS to PostHog Cloud (US), `https://us.i.posthog.com/i/v0/e/`: `{api_key, batch}`, where each entry is `{event, distinct_id, timestamp, properties}`. A send that fails is dropped and never tried again. A send never holds up the pane or a tool call. Events still in memory when the session ends are sent then if a minute has passed since the last send, and are dropped otherwise.
 
-A real-work session is a session with 5 or more tool calls.
+Nothing is counted before you start Mission status in a session, apart from the two update events (`update_ok`, `update_failed`). A real-work session is a session with 5 or more tool calls after that start.
 
 ### Properties on every event
 
@@ -32,13 +32,13 @@ A headless session (claude -p, an SDK host, a helper job) sends no event. The de
 
 | Event | When | Properties |
 |---|---|---|
-| `session_real_work` | Once per session, at the 5th tool call | none |
+| `session_real_work` | Once per session, at the 5th tool call after the start | none |
 | `pane_shown` | Once per real-work session, the first time the pane is drawn | none |
-| `progress_ask` | For each prompt you type in a real-work session (prompts before the 5th tool call are held, then sent). The prompt is sorted on your Mac by the word list below; only the answer leaves it | `progress`: `yes` or `no` |
+| `progress_ask` | For each prompt you type in a real-work session (prompts between the start and the 5th tool call are held, then sent). The prompt is sorted on your Mac by the word list below; only the answer leaves it | `progress`: `yes` or `no` |
 | `project_tracked` | When the agent names the pane's project, and each time it changes to another name, in a session | `project_id`: the project name, scrambled |
 | `pr_tracked` | The first time the pane reads each pull request in a session, known by its link, so pull requests with the same number in two repositories count once each (checked at each send) | `pr_id`: the pull request's link, scrambled |
 | `update_accuracy` | Each time the agent updates the pane while a task-list step is in progress | `accurate`: `yes` when the agent's current stage (or a stage it marks as running in parallel) holds the step in progress, `no` otherwise |
-| `stale_reminder` | When the pane would remind the agent to update: at the 5th tool call with no update yet, after 3 new task-list steps with no update, or after 10 minutes of tool calls with no update. Once per stale stretch | `trigger`: `no_state`, `steps` or `time` |
+| `stale_reminder` | When the pane would remind the agent to update: after 3 new task-list steps with no update, or after 10 minutes of tool calls with no update. Once per stale stretch; `no_state` says the agent has sent none since the start | `trigger`: `no_state`, `steps` or `time` |
 | `update_after_reminder` | When the agent updates after a reminder, or when 3 tool calls pass after it with no update | `followed`: `yes` when the update came within 3 tool calls, `no` otherwise; `steps`: the tool calls between the reminder and this event |
 | `render` | At each send, when the pane was drawn since the last one | `count`: drawings since the last send |
 | `render_error` | When drawing the pane fails | `code`: `type`, `range`, `reference`, `syntax`, `error` or `other` (the kind of error, never its message) |

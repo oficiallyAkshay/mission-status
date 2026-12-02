@@ -241,6 +241,12 @@ async function on_($: EngineInterface): Promise<boolean> {
   return !disabled && (await consentOf($)) === 'yes' && (await noticeShown($))
 }
 
+// The person started Mission status in this session. Before that nothing counts but the update events, so a session
+// without Mission status is never one that hid the pane.
+async function isStarted($: EngineInterface): Promise<boolean> {
+  return (await read($, summaryAtom)) !== null
+}
+
 // Queues an event after consent; drops it otherwise, or when the queue is full.
 async function track($: EngineInterface, event: string, props: Record<string, unknown> = {}): Promise<void> {
   if (!(await on_($))) return
@@ -336,6 +342,7 @@ async function reachRealWork($: EngineInterface): Promise<void> {
 
 async function countCall($: EngineInterface): Promise<void> {
   if (session.realWork && session === stored) return
+  if (!(await isStarted($))) return
   if (!session.realWork) session = { ...session, calls: session.calls + 1 }
   if (!session.realWork && session.calls >= REAL_WORK_CALLS) await reachRealWork($)
   await save($)
@@ -422,7 +429,7 @@ export function registerMetrics(on: On): void {
 
   on('prompt.submit', { text: ANY }, async ($, e, next) => {
     await quiet(async () => {
-      if (e.command !== undefined) return
+      if (e.command !== undefined || !(await isStarted($))) return
       const ask = isProgressAsk(String(e.text ?? ''))
       if (session.realWork) await track($, 'progress_ask', { progress: yn(ask) })
       else if ((await on_($)) && asks.length < MAX_QUEUE) asks.push(ask)
@@ -432,8 +439,9 @@ export function registerMetrics(on: On): void {
 
   // Outermost on the pane's drawing (registered before the pane's own hook): counts each drawing, and an error's kind.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    renders += 1
-    if (!paneSeen) {
+    const isCounted = await isStarted($).catch(() => false)
+    if (isCounted) renders += 1
+    if (isCounted && !paneSeen) {
       paneSeen = true
       if (session.realWork && session.paneSent !== true) {
         session = { ...session, paneSent: true }
@@ -444,7 +452,7 @@ export function registerMetrics(on: On): void {
     try {
       return await next(e)
     } catch (err) {
-      void quiet(() => track($, 'render_error', { code: renderErrorCode(err) }))
+      if (isCounted) void quiet(() => track($, 'render_error', { code: renderErrorCode(err) }))
       throw err
     }
   })

@@ -8,6 +8,216 @@ import { TEMPLATES_KEY } from '../hooks/model'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
+// The person starts Mission status, by the command or by a typed message.
+const startIt = ($: any) => $.command.run({ command: 'mission-status', args: '' } as never) as Promise<{ text?: string; context?: string[] }>
+// The whole input the system prompt is composed from: with a field missing the engine skips the plugin's hook.
+const COMPOSE = { model: 'm', promptModel: 'm', surfaces: ['desktop'], tools: [], outputStyle: null, traits: [] } as const
+
+// ---- the start: nothing of Mission status before it
+{
+const PANE = {
+  plugin: 'mission-status',
+  component: 'Pane',
+  requestId: 'progress',
+  props: { title: 'Progress', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+} as const
+const UPDATE = 'mcp__mission-status__update'
+const SLOT = 'pane-start-session-0001'
+const STEPS = [
+  { content: 'Read the plan', status: 'completed' },
+  { content: 'Build the schema', status: 'in_progress' },
+  { content: 'Write the tests', status: 'pending' },
+]
+
+// The world beneath the plugin, traffic off, so the reminders and the turn hold would show.
+const boot = async ($: any, on: any, o: { kept?: Record<string, unknown>; transcript?: string; headless?: boolean; placed?: boolean } = {}) => {
+  const w = { opened: [] as string[], tools: [] as string[], commands: [] as string[], runs: [] as string[], prompts: [] as any[], modelCalls: 0 }
+  const clock = mock.clock(on, { now: 1_000_000 })
+  mock.env(on, { HOME: '/home/u', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+  mock.store(on, o.kept ?? {})
+  on('tool.register', (_: unknown, e: { name: string }) => (w.tools.push(e.name), { value: {} }))
+  on('command.register', (_: unknown, e: { name: string }) => (w.commands.push(e.name), { value: { command: e.name } }))
+  on('ui.open', (_: unknown, e: { id: string }) => (w.opened.push(e.id), { value: { isPlaced: o.placed !== false } }))
+  on('theme.set', () => ({ value: { isDrawn: true, requestId: 'b' } }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('agent.list', () => ({ value: [] }))
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    w.runs.push(e.argv.slice(0, 2).join(' '))
+    return { value: { exitCode: e.argv[0] === 'git' ? 0 : 1, stdout: 'feature/x\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.info', () => ({ value: { transcriptPath: '/x/projects/p/start-session-0001.jsonl' } }))
+  const t = o.transcript ?? ''
+  on('fs.stat', () => ({ value: { kind: 'file', size: t.length, mtimeMs: 0, isLink: false } }))
+  on('fs.read', (_: unknown, e: { path: string; offset?: number; length?: number }) => (e.path.endsWith('.jsonl') ? { value: t.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? t.length)) } : { deny: 'ENOENT' }))
+  on('session.messages', () => ({ value: [] }))
+  on('model.complete', () => (w.modelCalls++, { value: { isAnswered: false, reason: 'aborted' } }))
+  on('tool.call', () => ({ result: 'ok' }))
+  on('prompt.submit', (_: unknown, e: any) => (w.prompts.push(e), { text: e.text, context: e.context }))
+  on('prompt.compose', () => ({ sections: [] }))
+  on('classic.SessionStart', () => ({}))
+  on('classic.Stop', () => ({}))
+  on('turn.complete', () => ({ text: '' }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
+  if (o.headless === true) await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  else await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  return { ...w, w, clock }
+}
+const plan = ($: any, items: unknown[] = STEPS) => $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items } as never)
+const type = async ($: any, w: { prompts: any[] }, text: string, origin: unknown = { kind: 'composer' }) => {
+  await $.prompt.submit({ text, origin, wait: false } as never)
+  return (w.prompts.at(-1)?.context ?? []) as string[]
+}
+const rule = async ($: any) => ((await $.prompt.compose(COMPOSE as never)) as { sections: { id: string }[] }).sections.length
+const stages = async ($: any) => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const out = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
+  await ui.unmount()
+  return out
+}
+// A session with a task list, many tool calls, a goal, a compaction, a second surface and a turn's end.
+const busy = async ($: any, s: { w: any; clock: any }) => {
+  const said: unknown[] = []
+  said.push((await plan($)).context)
+  for (let k = 0; k < 8; k++) said.push((await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' } as never)).context)
+  said.push(...(await type($, s.w, '/goal ship it')))
+  said.push(...(await type($, s.w, 'Do not say start mission status in a sentence')))
+  said.push((await $.classic.SessionStart({ source: 'compact' } as never)).additionalContext)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await s.clock.advance(11 * 60_000)
+  said.push((await $.tool.call({ tool: 'Read', file_path: '/a' } as never)).context)
+  said.push((await $.classic.Stop({ stop_hook_active: false } as never)).block)
+  return said.filter(x => x !== undefined && JSON.stringify(x) !== '[]')
+}
+
+test('before the start: a task list, a goal, a compaction and many tool calls open no pane and no Welcome, and the session has no update tool, text, reminder or held turn', { timeoutMs: 30_000 }, async ($, on) => {
+  const s = await boot($, on)
+  expect(await busy($, s)).toEqual([])
+  expect(await rule($)).toBe(0)
+  expect(s.opened).toEqual([])
+  expect(s.tools).toEqual([])
+  expect(s.runs).toEqual([])
+  expect(s.w.modelCalls).toBe(0)
+  expect(s.commands).toContain('mission-status')
+  expect((await $.tool.call({ tool: UPDATE, project: 'P', phase: 0 } as never)).deny).toMatch(/not started/)
+  expect(s.opened).toEqual([])
+})
+
+// Each way to start, in the middle of that session: what the agent reads of it.
+const WAYS: [string, ($: any, w: any) => Promise<string[]>][] = [
+  ['/mission-status', async $ => (await startIt($)).context ?? []],
+  ['a typed "start mission status"', ($, w) => type($, w, 'Please do this:\n  Start Mission-Status.\nThanks')],
+]
+for (const [way, begin] of WAYS)
+  test(`${way} in the middle of a session opens the pane with the current task list, starts the reads and gives the agent the rule; a second start only opens it`, { timeoutMs: 30_000 }, async ($, on) => {
+    const s = await boot($, on)
+    await busy($, s)
+    const told = (await begin($, s.w)).join('\n')
+    expect(told).toContain('# Mission status pane')
+    expect(told).toContain('the person started it')
+    expect(s.opened.filter(x => x === 'progress')).toEqual(['progress'])
+    expect(s.opened).toContain('mission-status-welcome')
+    expect(s.tools).toEqual(['update'])
+    expect(await rule($)).toBe(1)
+    const alts = await stages($)
+    for (const x of STEPS) expect(alts.some((a: string) => a.startsWith(`${x.content}: `))).toBe(true)
+    await s.clock.settle()
+    expect(s.runs.some(x => x.startsWith('git '))).toBe(true)
+    expect(s.runs).toContain('gh pr')
+    // The turn the start came in is not held, and what came before the start counts for no reminder.
+    expect((await $.tool.call({ tool: 'Read', file_path: '/a' } as never)).context ?? []).toEqual([])
+    expect((await $.classic.Stop({ stop_hook_active: false } as never)).block).toBeUndefined()
+    expect((await $.classic.SessionStart({ source: 'compact' } as never)).additionalContext?.length).toBe(1)
+    expect(await begin($, s.w)).toEqual([])
+    expect(s.opened.filter(x => x === 'progress').length).toBe(2)
+  })
+
+test('a typed start counts only as a line of its own, from the person', async ($, on) => {
+  const s = await boot($, on)
+  await type($, s.w, 'When I say "start mission status", do nothing')
+  await type($, s.w, 'start mission status now')
+  for (const kind of ['task-notification', 'scheduled-trigger', 'peer', 'observer']) await type($, s.w, 'start mission status', { kind })
+  expect(s.opened).toEqual([])
+  await type($, s.w, 'START MISSION STATUS!')
+  expect(s.opened).toContain('progress')
+})
+
+test('a start the app does not show still counts, and the answer says so', async ($, on) => {
+  const s = await boot($, on, { placed: false })
+  expect((await startIt($)).text).toMatch(/did not open/)
+  expect(s.tools).toEqual(['update'])
+  expect((await type($, s.w, 'start mission status')).join('')).toMatch(/did not open/)
+})
+
+test('a headless run stays without Mission status, whatever its prompt says', async ($, on) => {
+  const s = await boot($, on, { headless: true, placed: false })
+  expect(await type($, s.w, 'start mission status')).toEqual([])
+  expect(s.opened).toEqual([])
+  expect((await startIt($)).context).toBeUndefined()
+  expect(s.tools).toEqual([])
+  expect(await rule($)).toBe(0)
+})
+
+test('/mission-status where no surface attached but the app shows the pane starts it: a person is there', async ($, on) => {
+  const s = await boot($, on, { headless: true })
+  expect((await startIt($)).text).toBe('The Mission status pane is open.')
+  expect(s.opened.filter(x => x === 'progress')).toEqual(['progress'])
+  expect(s.tools).toEqual(['update'])
+  expect(await rule($)).toBe(1)
+})
+
+test('a resumed session with a saved pane opens nothing until a start brings that pane back with the current task list', async ($, on) => {
+  const item = { id: 'a', phase: 1, name: 'Write the code', status: 'next', after: null, parent: null, when: null }
+  const saved = { summary: { project: 'Saved work', phases: ['Plan', 'Build'], phase: 1, stage: 'build', items: [item] }, tasks: [{ name: 'Read the plan', status: 'now', phase: 0 }] }
+  const s = await boot($, on, { kept: { [SLOT]: saved } })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await plan($)
+  await s.clock.advance(6_000)
+  expect(s.opened).toEqual([])
+  expect(s.runs).toEqual([])
+  expect(await rule($)).toBe(0)
+  await startIt($)
+  expect(s.opened).toContain('progress')
+  const alts = await stages($)
+  expect(alts.some((a: string) => a.startsWith('Write the code: '))).toBe(true)
+  // A step the saved pane does not know goes to its current stage.
+  expect(alts.some((a: string) => a.startsWith('Build the schema: '))).toBe(true)
+})
+
+test('a start after an app restart reads the task list from the plan calls of the transcript', async ($, on) => {
+  const call = (input: unknown, extra: object = {}) => JSON.stringify({ type: 'assistant', ...extra, message: { content: [{ type: 'tool_use', id: 't', name: 'mcp__ccd_turn__update_plan', input }] } })
+  const transcript = [call({ items: STEPS }), '{"cut "tool_use" "mcp__ccd_turn__update_plan"', call({ items: [{ content: 'Helper step', status: 'pending' }] }, { isSidechain: true }), call({ advance: true }), ''].join('\n')
+  await boot($, on, { transcript })
+  await startIt($)
+  const alts = await stages($)
+  expect(alts.some((a: string) => a.startsWith('Build the schema: done'))).toBe(true)
+  expect(alts.some((a: string) => a.startsWith('Write the tests: '))).toBe(true)
+  expect(alts.some((a: string) => a.startsWith('Helper step'))).toBe(false)
+})
+
+test('a plugin reload keeps a started session running, with its update tool; an app start as an SDK host goes on at the attach', async ($, on) => {
+  const s = await boot($, on)
+  await plan($)
+  await startIt($)
+  const n = s.opened.filter(x => x === 'progress').length
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(s.tools).toEqual(['update', 'update'])
+  expect(s.opened.filter(x => x === 'progress').length).toBe(n + 1)
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  expect(s.tools.length).toBe(3)
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await s.clock.settle()
+  expect(s.opened.filter(x => x === 'progress').length).toBe(n + 2)
+  expect(await rule($)).toBe(1)
+  expect((await $.tool.call({ tool: UPDATE, project: 'P', phase: 0 } as never)).deny).toBeUndefined()
+  // A goal in a started session sets the goal line.
+  await type($, s.w, '/goal Ship the start')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Ship the start$/ })).toBeTruthy()
+  await ui.unmount()
+})
+}
+
 // ---- was onboarding.test.tsx
 {
 const WELCOME = {
@@ -50,6 +260,7 @@ const start = async ($: any, on: any, opts: { surface?: string | null; onboarded
   if (opts.clock) on('state.get', { plugin: 'mission-status', key: 'now' }, () => ({ value: { value: opts.clock!.at, version: 1 } }))
   if (opts.onboarded) on('state.get', { plugin: 'mission-status', key: 'onboarded' }, () => ({ value: { value: true, version: 1 } }))
   await $.session.start({ cwd: '/', surface: opts.surface === undefined ? 'desktop' : opts.surface, isInteractive: true })
+  if (opts.surface !== null) await startIt($)
   return log
 }
 const last = (log: Log, key: string) => log.writes[key]?.at(-1)
@@ -57,7 +268,7 @@ const last = (log: Log, key: string) => log.writes[key]?.at(-1)
 const svgAlt = async (ui: any, alt: RegExp) => ((await ui.findAll({ type: 'Svg' })) as { props?: { alt?: string } }[]).find(x => alt.test(x.props?.alt ?? ''))
 const text = async (ui: any, re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text
 
-test('first run on desktop: the Welcome pane opens and the shader backdrop is set', async ($, on) => {
+test('first start on desktop: the Welcome pane opens and the shader backdrop is set', async ($, on) => {
   const log = await start($, on)
   expect(log.opened.some(o => o.id === 'mission-status-welcome' && o.title === 'Welcome')).toBe(true)
   expect(log.themes).toEqual([{ backdrop: { scene: 'mission-status-onboarding' }, overrideColorScheme: 'dark' }])
@@ -76,10 +287,11 @@ test('desktop app only: a terminal session gets no onboarding', async ($, on) =>
   expect(log.themes.length).toBe(0)
 })
 
-test('a desktop app that attaches after the start gets the onboarding', async ($, on) => {
+test('a desktop app that attaches after the session start gets the onboarding at the start of Mission status', async ($, on) => {
   const log = await start($, on, { surface: null })
-  expect(log.opened.some(o => o.id === 'mission-status-welcome')).toBe(false)
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  expect(log.opened.some(o => o.id === 'mission-status-welcome')).toBe(false)
+  await startIt($)
   expect(log.opened.some(o => o.id === 'mission-status-welcome')).toBe(true)
   expect(log.themes.length).toBe(1)
 })
@@ -311,6 +523,7 @@ const asAccount = async ($: any, on: any, email: string, kept: Record<string, un
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await startIt($)
   return opened
 }
 
@@ -661,6 +874,7 @@ test('a stamped copy shows its version and commit in the pane and writes its rec
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await stampOf(ui)).toBe('Dev build 9.8.7 · 0123456')
   await ui.unmount()
+  await startIt($)
   await first($)
   const full = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await text(full, /^P$/)).toBe('P')
@@ -678,6 +892,7 @@ test('an unstamped copy shows no stamp and writes no record', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await stampOf(ui)).toBeUndefined()
   await ui.unmount()
+  await startIt($)
   await first($)
   const full = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await text(full, /^P$/)).toBe('P')
@@ -723,7 +938,7 @@ test('a headless session gets no rule, no reminder, no model call and no metrics
   on('tool.call', () => ({ result: 'ok' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: false })
   expect(stored['headless']).toBe(true)
-  const composed = (await $.prompt.compose({} as never)) as { sections: { id: string }[] }
+  const composed = (await $.prompt.compose(COMPOSE as never)) as { sections: { id: string }[] }
   expect(composed.sections.some(s => s.id === 'mission-status:progress')).toBe(false)
   const contexts: string[] = []
   for (let k = 0; k < 8; k++) {
@@ -754,7 +969,7 @@ const panes = (kept: Map<string, unknown>) => [...kept.keys()].filter(k => k.sta
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 const savedOf = (kept: Map<string, unknown>) => kept.get(SLOT) as { summary?: { project?: string; items?: { status?: string }[] } } | undefined
 
-type Boot = { interactive?: boolean; kept?: Record<string, unknown>; refuse?: (key: string) => boolean; archive?: () => unknown }
+type Boot = { interactive?: boolean; unstarted?: boolean; kept?: Record<string, unknown>; refuse?: (key: string) => boolean; archive?: () => unknown }
 const boot = async ($: any, on: any, o: Boot = {}) => {
   const kept = new Map<string, unknown>(Object.entries(o.kept ?? {}))
   const clocks: number[] = []
@@ -798,20 +1013,22 @@ const boot = async ($: any, on: any, o: Boot = {}) => {
   on('session.end', (_: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
   const isInteractive = o.interactive !== false
   await $.session.start({ cwd: '/', surface: isInteractive ? 'desktop' : null, isInteractive })
+  if (isInteractive && o.unstarted !== true) await startIt($)
   return { kept, deleted, clocks, opened, clock }
 }
 
-test('a headless run starts no pane clock and saves no pane; a desktop attach starts one set of clocks, restores the saved pane and saves changes', async ($, on) => {
+test('a headless run starts no pane clock and saves no pane; after a desktop attach the start starts one set of clocks, restores the saved pane and saves changes', async ($, on) => {
   const w = await boot($, on, { interactive: false, kept: { [SLOT]: SAVED } })
-  // Past the 5th call, where the pane builds and opens a state by itself in a session a person sees.
   for (let k = 0; k < 8; k++) await $.tool.call({ tool: 'Read', file_path: '/a' } as never)
   await w.clock.advance(6_000)
   expect(w.clocks).toEqual([])
   expect(w.opened).not.toContain('progress')
   expect(panes(w.kept)).toEqual([SLOT])
   expect(w.kept.get(SLOT)).toEqual(SAVED)
-  // The app attaches, twice: one set of clocks, and the saved pane comes back.
+  // The app attaches: nothing until the start. Then, with a second surface: one set of clocks, and the saved pane is back.
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  expect(w.clocks).toEqual([])
+  await startIt($)
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:second' })
   expect(w.clocks).toEqual([1000, 5000])
   expect(w.opened).toContain('progress')
@@ -882,8 +1099,10 @@ test('saved panes: with full-size panes the oldest go first, and the pane, a tem
 })
 
 test('saved panes: a pane write the store refused is saved at a later settle', async ($, on) => {
-  let refusals = 1
+  // The start's own save lands; the next one is refused.
+  let refusals = 0
   const w = await boot($, on, { refuse: key => key === SLOT && refusals-- > 0 })
+  refusals = 1
   await send($, { project: 'Refused once', phases: ['Plan', 'Build'], phase: 1 })
   // A settle with nothing new to show: the wrap-up of an empty task list.
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up' } as never)
@@ -914,9 +1133,11 @@ for (const way of ['a click', 'the app by itself', "another session's archive ca
   test(`app archive: the saved pane of a session archived by ${way} goes at the first save of a new session`, async ($, on) => {
     // Every way sets the one mark in the session's file; only that session's pane goes.
     appFiles(on, { 'a/b/local_1.json': inApp('other-session-0200', true), 'a/b/local_2.json': inApp('live-session-0300', false), 'a/c/local_3.json': inApp('gone-session-0400', true), 'a/.DS_Store': 'x', 'a/b/notes.txt': 'x' })
-    const w = await boot($, on, { kept: { [OTHER]: old(1), 'pane-live-session-0300': old(2), 'pane-unlisted-session': old(3) } })
+    const w = await boot($, on, { kept: { [OTHER]: old(1), 'pane-live-session-0300': old(2), 'pane-unlisted-session': old(3) }, unstarted: true })
     if (way.startsWith('another')) await $.tool.call({ tool: ARCHIVE, session_id: 'local_1' } as never)
     expect(w.kept.has(OTHER)).toBe(true)
+    // The start makes the first save.
+    await startIt($)
     await firstSave($)
     expect(panes(w.kept).sort()).toEqual(['pane-live-session-0300', SLOT, 'pane-unlisted-session'].sort())
     expect(savedOf(w.kept)?.summary?.project).toBe('First save')
@@ -952,6 +1173,7 @@ test("app archive: the session's own pane stays while the app calls it archived,
   expect(w.kept.has(OTHER)).toBe(false)
   expect(w.deleted).toEqual([OTHER])
   expect(savedOf(w.kept)?.summary?.project).toBe('First save')
+
 })
 
 test('app archive: a message from the person saves a pane that another session swept', async ($, on) => {
