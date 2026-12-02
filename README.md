@@ -37,7 +37,7 @@ The pane has four levels: a **card** for each stage, **steps** inside a card, **
 
 <p align="center">🔒<br><b>Private stays private</b><br>Usage counts are anonymous, never hold your words, files or names, and turn off with one command. The step marker sends tool names, step names and a short line per tool call (a Bash description, or the command when there is none, and its last output line; file base names; search patterns and queries; fetched URLs) to your own session's model, never file contents, and stays off when nonessential traffic is off.</p>
 
-<p align="center">📊<br><b>Live numbers</b><br>Git, pull requests, checks and helpers come from their own sources; pull requests stay current even while the pane is closed. A Dashboard tab shows the counters, progress bars, tables and status boards that the session or a background script feeds; it works out the totals, changes and colors itself.</p>
+<p align="center">📊<br><b>Live numbers</b><br>Git, pull requests, checks and helpers come from their own sources; pull requests stay current even while the pane is closed. A run that fails on main, or a failed site deploy, shows by itself as an amber item until a newer run succeeds. A Dashboard tab shows the counters, progress bars, tables and status boards that the session or a background script feeds; it works out the totals, changes and colors itself.</p>
 
 ## Fit
 

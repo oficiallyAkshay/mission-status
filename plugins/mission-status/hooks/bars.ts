@@ -198,12 +198,13 @@ export function badgeSvg(state: 'done' | 'now' | 'next' | 'dot', clock: number, 
 
 
 // A failed item's badge: a red ring with a cross. In a 20 px tall cell when up or down is given, as badgeSvg draws it.
-export function failedBadgeSvg(size = 16, up?: boolean, down?: boolean): string {
+// amber: the warning color, for a failed workflow run.
+export function failedBadgeSvg(size = 16, up?: boolean, down?: boolean, amber = false): string {
   const S = size
   const c = S / 2
   const k = S * 0.18
   const mark =
-    `<style>.bf{stroke:#E5484D}@media (prefers-color-scheme:light){.bf{stroke:#C4314B}}</style>` +
+    `<style>.bf{stroke:${amber ? '#E5A23D' : '#E5484D'}}@media (prefers-color-scheme:light){.bf{stroke:${amber ? '#A8650A' : '#C4314B'}}}</style>` +
     `<circle class="bf" cx="${c}" cy="${c}" r="${c - 1.5}" fill="none" stroke-width="1.6"/>` +
     `<path class="bf" d="M${c - k} ${c - k} L${c + k} ${c + k} M${c + k} ${c - k} L${c - k} ${c + k}" stroke-width="1.6" stroke-linecap="round"/>`
   if (up === undefined && down === undefined) return `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${mark}</svg>`
