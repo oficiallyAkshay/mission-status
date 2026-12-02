@@ -584,6 +584,7 @@ test('running helpers show only on the Watches tab, never on Progress or inside 
   expect(await text(ui, /^Watching \(Beta\)$/)).toBeFalsy()
   await ui.press({ key: 'tab-watches' })
   expect(await order()).toEqual(['Helper reader taste: running'])
+  expect(await text(ui, /^1 helper names no single step$/)).toBeTruthy()
   expect(await text(ui, /^Watching \(Beta\)$/)).toBeTruthy()
   await ui.unmount()
 })
@@ -736,6 +737,95 @@ test('a running spinner keeps one drawing and one key through sibling adds, remo
     await send($, { items })
     expect(await seen()).toBe(first)
   }
+  await ui.unmount()
+})
+
+test('helpers on the Watches tab: each sits under the step it names, and the rest follow one count line', async ($, on) => {
+  const helper = (id: string, description: string) => ({ id, description, status: 'running', taskStatus: 'running', model: 'haiku', startTime: 1 })
+  await start($, on, [helper('h1', 'scan one'), helper('h2', 'Deep review of the parser'), helper('h3', 'scan two')])
+  await send($, { project: 'P', phases: ['Plan', 'Close out'], phase: 1, items: [{ phase: 1, name: 'Merge', status: 'now' }, { phase: 1, name: 'Deep review', status: 'next', parallel: true }] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The named step runs: its helper works on it.
+  expect(await svgAlt(ui, /^Deep review: in progress$/)).toBeTruthy()
+  await ui.press({ key: 'tab-watches' })
+  const group = ((await ui.findAll({ type: 'Box' })) as any[]).find(x => x.key === 'helpers-item-1-deep-review')
+  expect(String(group?.text)).toContain('Deep review')
+  expect(String(group?.text)).not.toContain('Scan one')
+  const alts = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? '')).filter((a: string) => a.startsWith('Helper '))
+  expect(alts).toEqual(['Helper Deep review of the parser: running', 'Helper scan one: running', 'Helper scan two: running'])
+  const lines = (await ui.findAll({ type: 'Text' })).filter((x: any) => /^2 helpers name no single step$/.test(String(x.text ?? '')))
+  expect(lines.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a passed empty stage shows skipped in grey: a hollow ring and the word, no tick', async ($, on) => {
+  await start($, on)
+  await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 1, links: [{ phase: 0, label: 'Spec', href: 'https://example.com/s' }], items: [{ phase: 1, name: 'Code', status: 'now' }] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const badge = await svgAlt(ui, 'Plan: skipped')
+  expect(String(badge?.props?.source)).toBe(badgeSvg('next', 0, 16))
+  expect(await svgAlt(ui, 'Plan: done')).toBeUndefined()
+  expect(await text(ui, /^Skipped$/)).toBe('Skipped')
+  // Opened, the full card says the same.
+  await ui.press({ key: 'open-0' })
+  expect(await svgAlt(ui, 'Plan: skipped')).toBeTruthy()
+  expect(await text(ui, /^Skipped$/)).toBe('Skipped')
+  await ui.unmount()
+})
+
+test('the Needs you line: every tab has one, with the count and the names; a press goes to the step, and no wait means no line', async ($, on) => {
+  await start($, on)
+  const runbook = { id: 'release', title: 'Release', steps: [{ name: 'Pick a version', status: 'done', waitsOn: 'your pick' }, { name: 'Publish', status: 'next', waitsOn: 'your yes' }, { name: 'Tell CI', status: 'next', waitsOn: 'CI' }] }
+  const items = [
+    { id: 'code', phase: 1, name: 'Code', status: 'now' },
+    { id: 'outer', phase: 2, name: 'Outer', status: 'next' },
+    { id: 'inner', phase: 2, name: 'Inner', status: 'next', parent: 'outer' },
+    { id: 'look', phase: 2, name: 'Look approval', status: 'needs', parent: 'inner' },
+    { id: 'reply', phase: 1, name: 'Wait for your reply', status: 'needs' },
+  ]
+  await send($, { project: 'P', phases: ['Plan', 'Build', 'Ship'], phase: 1, items, runbooks: [runbook] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const names = async () => (await ui.findAll({ type: 'Button' })).filter((x: any) => String(x.key).startsWith('need-')).map((x: any) => x.props?.label)
+  for (const tab of ['tab-progress', 'tab-prs', 'tab-watches', 'tab-release']) {
+    await ui.press({ key: tab })
+    expect((await ui.findAll({ type: 'Text' })).filter((x: any) => x.text === 'Needs you: 3').length).toBe(1)
+    expect(await names()).toEqual(['Look approval', 'Wait for your reply', 'Publish'])
+  }
+  // From another tab, a press opens Progress with the closed parents open down to the step.
+  await ui.press({ key: 'tab-progress' })
+  expect(await svgAlt(ui, 'Look approval: needs you')).toBeFalsy()
+  await ui.press({ key: 'tab-prs' })
+  await ui.press({ key: 'need-item-2-look' })
+  expect(await svgAlt(ui, 'Look approval: needs you')).toBeTruthy()
+  // A watch item goes to the Watches tab, a runbook step to its tab.
+  await ui.press({ key: 'need-item-1-reply' })
+  expect(await svgAlt(ui, /^Wait for your reply: running$/)).toBeTruthy()
+  await ui.press({ key: 'need-release-1' })
+  expect(await text(ui, /^2  Publish$/)).toBe('2  Publish')
+  await send($, { items: items.map(x => (x.status === 'needs' ? { ...x, status: 'done' } : x)), runbooks: [{ id: 'release', remove: true }] })
+  expect(await text(ui, /^Needs you: /)).toBeUndefined()
+  expect(await names()).toEqual([])
+  await ui.unmount()
+})
+
+test('the header says Waiting on you only while a question to the person is open', async ($, on) => {
+  let answer = () => {}
+  on('tool.call', { tool: 'AskUserQuestion' }, async () => {
+    await new Promise<void>(r => (answer = r))
+    return { result: 'yes' }
+  })
+  await start($, on)
+  await send($, { project: 'P', stage: 'build', phase: 1 })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await text(ui, /^Waiting on you$/)).toBeUndefined()
+  const asked = $.tool.call({ tool: 'AskUserQuestion', questions: [] } as never)
+  await new Promise(r => setTimeout(r, 50))
+  expect(await text(ui, /^Waiting on you$/)).toBe('Waiting on you')
+  expect(await text(ui, /^Live$/)).toBeUndefined()
+  answer()
+  await asked
+  expect(await text(ui, /^Waiting on you$/)).toBeUndefined()
+  expect(await text(ui, /^Live$/)).toBe('Live')
   await ui.unmount()
 })
 
@@ -1137,7 +1227,7 @@ test('the tool schema offers needs for items and patches, says what it means, an
   expect(bad.deny).toMatch(/status must be one of done, now, next, failed, needs/)
 })
 
-test('an item that needs the person is needs, and so is its stage while nothing else runs; it never runs, even in a live turn', () => {
+test('an item that needs the person is needs, and so is its stage; it never runs, even in a live turn', () => {
   const { d, merged } = run([mk('approve', 'needs'), mk('draft', 'done')])
   expect(d.item(merged[0] as Item)).toBe('needs')
   expect(d.stage(1)).toBe('needs')
@@ -1145,7 +1235,7 @@ test('an item that needs the person is needs, and so is its stage while nothing 
   const later = run([mk('approve', 'needs')], LIVE, 2)
   expect(later.d.stage(1)).toBe('needs')
   // Holding the running helpers does not make it run either.
-  const hosted = run([mk('approve', 'needs')], { ...LIVE, helpersRunning: true, hostKey: 'item-1-approve' })
+  const hosted = run([mk('approve', 'needs')], { ...LIVE, helpersRunning: true, hostKeys: ['item-1-approve'] })
   expect(hosted.d.item(hosted.merged[0] as Item)).toBe('needs')
 })
 
@@ -1161,12 +1251,12 @@ test('a done mark and a failed item still win over needs on the item; on the sta
   expect(derive(marked, merged, facts).item(merged[0] as Item)).toBe('done')
 })
 
-test('a running sibling makes the stage running', () => {
+test('a running sibling does not hide the wait: the stage shows needs', () => {
   // Parallel: work after an item that waits on the person runs only when the agent says it may run beside it.
   const { d, merged } = run([mk('approve', 'needs'), { ...mk('code', 'now'), parallel: true } as Item])
   expect(d.item(merged[0] as Item)).toBe('needs')
   expect(d.item(merged[1] as Item)).toBe('running')
-  expect(d.stage(1)).toBe('running')
+  expect(d.stage(1)).toBe('needs')
 })
 
 test('allDone is false while an item needs the person', () => {

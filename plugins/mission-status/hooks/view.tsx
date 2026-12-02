@@ -5,11 +5,11 @@ import type { Count, Item, ItemStatus, Job, Live, PrRecord, Runs, Wakeup } from 
 import { prIconSvg, badgeSvg, failedBadgeSvg, needsBadgeSvg, waitsLineSvg } from './bars'
 import { findRef, workOrder } from './model'
 import { deriveNow, FRESH0 } from './store'
-import { type NodeStatus, type Timing, itemKey, stageKey, timeOf } from './machine'
+import { type StageStatus, type Timing, itemKey, stageKey, timeOf } from './machine'
 import { openDoc } from './doc'
 import { watchRows } from './watches'
 import { blocks, durationOf, SPACE, SUBTEXT, ACCENT_TEXT } from './blocks'
-import { type Region, type StageState, agoOf, dashboardTab, isWebUrl, header, prsTab, progressTab, runbookTab, watchesTab } from './regions'
+import { type Need, type Region, type StageState, agoOf, dashboardTab, isMine, isWebUrl, header, needsLine, prsTab, progressTab, runbookTab, watchesTab } from './regions'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
 const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Live | null, { shape: 'live' })
@@ -105,7 +105,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     const upd = await safe(read($, updateState), null)
     const auto = await safe(read($, autoUpdate), null)
     // The state machine decides every status (machine.ts): the view only draws it, so no two parts can disagree.
-    const { items: allItems, watches: watchItems, panels, d: machine, facts } = dn as NonNullable<typeof dn>
+    const { items: allItems, watches: watchItems, panels, d: machine, facts, hosts } = dn as NonNullable<typeof dn>
     const runs = (await safe(read($, runsAtom), {} as Runs)) ?? {}
     const seen = (await safe(read($, seenAtom), 0)) ?? 0
     // A node's running time: what it counted before, plus the span it runs now.
@@ -118,7 +118,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     // end. Never blank where a time is known.
     // A stage's time (machine.timeOf): its own running time, else its items' running time, else their span, else the
     // recorded start and end, else when its last item finished. A stage the stage number jumped past still has one.
-    const stageTiming = (k: number, st: NodeStatus): Timing => {
+    const stageTiming = (k: number, st: StageStatus): Timing => {
       const mine = allItems.filter(x => machine.stageOf(x) === k)
       const tm = timeOf(runTime(stageKey(k)), mine.map(x => ({ ran: runTime(itemKey(x)), since: x.since, doneAt: x.doneAt })))
       if (tm !== null) return tm
@@ -127,21 +127,21 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
       return from !== null && to !== null && to >= from ? { ms: to - from } : null
     }
     // What a stage shows: a duration where one is known, else the clock time it finished.
-    const stageTimeText = (k: number, st: NodeStatus): string | null => {
+    const stageTimeText = (k: number, st: StageStatus): string | null => {
       const tm = stageTiming(k, st)
       return tm === null ? null : 'ms' in tm ? (tm.ms > 0 ? durationOf(tm.ms) : null) : timeOfDay(tm.at)
     }
     // For the open state and the chips: a running or open stage counts as in progress, so it stays open to read.
     const stageState = (k: number): 'done' | 'now' | 'next' => {
       const st = machine.stage(k)
-      return st === 'done' ? 'done' : st === 'next' ? 'next' : 'now'
+      return st === 'done' || st === 'skipped' ? 'done' : st === 'next' ? 'next' : 'now'
     }
     // The badge: a spinner only while it runs; open work shows a still dot.
-    const badgeOf = (st: NodeStatus): 'done' | 'now' | 'next' | 'dot' => (st === 'running' ? 'now' : st === 'open' || st === 'failed' || st === 'needs' ? 'dot' : st)
+    const badgeOf = (st: StageStatus): 'done' | 'now' | 'next' | 'dot' => (st === 'running' ? 'now' : st === 'skipped' ? 'next' : st === 'open' || st === 'failed' || st === 'needs' ? 'dot' : st)
     // A node's badge drawing: a failure and a wait on the person each have their own mark.
-    const badgeFor = (st: NodeStatus, size = 16) => (st === 'failed' ? failedBadgeSvg(size) : st === 'needs' ? needsBadgeSvg(size) : badgeSvg(badgeOf(st), Date.now(), size))
+    const badgeFor = (st: StageStatus, size = 16) => (st === 'failed' ? failedBadgeSvg(size) : st === 'needs' ? needsBadgeSvg(size) : badgeSvg(badgeOf(st), Date.now(), size))
     // The status word for a wait on the person, in the meta column of its row.
-    const needsWord = (st: NodeStatus, key: string) => st === 'needs' && B.Caption({ key: `${key}-needs`, color: 'warning', children: 'Needs you' })
+    const needsWord = (st: StageStatus, key: string) => st === 'needs' && B.Caption({ key: `${key}-needs`, color: 'warning', children: 'Needs you' })
 
     // isInteractive draws the picture in a sandboxed frame, where its <title> tooltips show on hover.
     // width: a fixed pixel width. A drawing in a column box is stretched to the column's width without it.
@@ -326,11 +326,9 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
         }),
       })
     }
-    // The item that holds the running helpers (store.ts hostOf), or null.
-    const hostKey = facts.hostKey
     // A root is an item no item holds in the machine's tree, so an item in a parent loop still shows.
     const isRoot = (x: Item) => !allItems.some(y => machine.kids(y).includes(x))
-    const stage: StageState = { s, machine, allItems, opened, measures, isDone, t, running, watches, watchOpen: (await safe(read($, watchOpenAtom), [])) ?? [], removeWatches: (ids: string[]) => update($, watchGoneAtom, list => [...(list ?? []), ...ids.filter(x => !(list ?? []).includes(x))].slice(-200)), toggleWatch: (id: string) => update($, watchOpenAtom, list => ((list ?? []).includes(id) ? (list ?? []).filter(x => x !== id) : [...(list ?? []), id].slice(-20))), hostKey, stageState, stageTimeText, badgeFor, needsWord, toggle, itemCards, isRoot }
+    const stage: StageState = { s, machine, allItems, opened, measures, isDone, t, running, watches, watchOpen: (await safe(read($, watchOpenAtom), [])) ?? [], removeWatches: (ids: string[]) => update($, watchGoneAtom, list => [...(list ?? []), ...ids.filter(x => !(list ?? []).includes(x))].slice(-200)), toggleWatch: (id: string) => update($, watchOpenAtom, list => ((list ?? []).includes(id) ? (list ?? []).filter(x => x !== id) : [...(list ?? []), id].slice(-20))), hosts, stageState, stageTimeText, badgeFor, needsWord, toggle, itemCards, isRoot }
 
     // Tabs: Progress, then one tab for each runbook the session follows. A press switches the view.
     const runbooks = s.runbooks ?? []
@@ -361,13 +359,32 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
         })),
       ],
     })
-    // Every tab opens with the header, then the tab strip: the tabs stand where the stage bar was.
-    const head = header($, { Box, Text, Link, Button, B, svg, hasSvg: Svg !== undefined, linkRow, tabRow: null }, { s, turnOpen: facts.turnOpen, staleFrom: Math.max(s.at, ((await safe(read($, freshAtom), FRESH0)) ?? FRESH0).turnStartAt ?? 0), t, seen, clock, upd, auto, isDone, readFailed, askUpdate })
+    // Every wait on the person, wherever it sits: the items the agent marked needs (not the parents that show it), the
+    // watch items the cards do not draw, and the runbook steps. A press opens the tab that draws the step, with its stage
+    // and every parent open.
+    const goTo = async (x: Item) => {
+      const keys = [stageKey(machine.stageOf(x))]
+      for (let y = allItems.find(p => machine.kids(p).includes(x)); y !== undefined; ) {
+        const at: Item = y
+        keys.push(itemKey(at))
+        y = allItems.find(p => machine.kids(p).includes(at))
+      }
+      await update($, open, list => [...(list ?? []).filter(e => !keys.some(k => e.startsWith(`${k}@`))), ...keys.map(k => `${k}@${stateOfKey(k)}=1`)])
+      await update($, tabAtom, () => null)
+    }
+    const needs: Need[] = [
+      ...allItems.filter(x => x.status === 'needs' && machine.item(x) === 'needs').map(x => ({ key: `need-${itemKey(x)}`, name: x.name, onPress: () => void goTo(x) })),
+      ...watchItems.filter(x => x.status === 'needs').map(x => ({ key: `need-${itemKey(x)}`, name: x.name, onPress: pick('watches') })),
+      ...runbooks.flatMap(r => r.steps.flatMap((x, k) => (isMine(x) ? [{ key: `need-${r.id}-${k}`, name: x.name, onPress: pick(r.id) }] : []))),
+    ]
+    // Every tab opens with the header, the Needs you line when something waits, then the tab strip.
+    const head = header($, { Box, Text, Link, Button, B, svg, hasSvg: Svg !== undefined, linkRow, tabRow: null }, { s, turnOpen: facts.turnOpen, waiting: facts.waiting, staleFrom: Math.max(s.at, ((await safe(read($, freshAtom), FRESH0)) ?? FRESH0).turnStartAt ?? 0), t, seen, clock, upd, auto, isDone, readFailed, askUpdate })
     const region: Region = {
       Box, Text, Link, Button, B, svg, hasSvg: Svg !== undefined, linkRow,
       tabRow: (
         <Box key="head-and-tabs" width="100%" flexDirection="column" gap={2}>
           {head}
+          {needsLine({ Box, Text, Button }, needs)}
           {tabRow}
         </Box>
       ),
