@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Helper, ItemCi, Job, Live, Panel, PrRecord, Summary } from '../types'
+import type { Helper, ItemCi, Job, Live, LiveRuns, Panel, PrRecord, Summary } from '../types'
 import { nowOf } from './store'
 import { byteLength } from './model'
 import { mergePanels } from './panels'
@@ -59,13 +59,13 @@ const seenAtAtom = atom({ plugin: 'mission-status', key: 'seenAt' } as const, 0)
 // The first PR pass since this module loaded: a session that has seen nothing counts its idle window from it.
 let loadedAt = 0
 // Idle: no turn is open, nothing was seen within IDLE_MS (or since the module loaded, when nothing was seen), and no
-// pull request's CI runs.
+// pull request's CI and no run on main runs.
 async function idleAt($: EngineInterface, t: number): Promise<boolean> {
   if ((await read($, turnOpenAtom).catch(() => true)) !== false) return false
   const seen = (await read($, seenAtAtom).catch(() => 0)) ?? 0
   if (t - (seen || loadedAt) <= IDLE_MS) return false
-  const recs = (await read($, live).catch(() => null))?.prRecords ?? {}
-  return !Object.values(recs).some(r => r.ci === 'running' && !prFinal(r))
+  const l = await read($, live).catch(() => null)
+  return l?.runs?.running !== true && !Object.values(l?.prRecords ?? {}).some(r => r.ci === 'running' && !prFinal(r))
 }
 
 // One command; null when it exits with an error, 'missing' when it cannot start.
@@ -98,6 +98,7 @@ async function syncRepo($: EngineInterface): Promise<Summary> {
   if (named !== repoDir) {
     repoDir = named
     slugRead = false
+    mainBranch = null
     listAt = 0
   }
   return sum
@@ -255,6 +256,46 @@ async function listMine($: EngineInterface): Promise<{ refs: string[]; fail?: 'l
   }
 }
 
+// The default branch of the work's repository, read once for each folder.
+let mainBranch: string | null = null
+
+// The workflow runs that count: on the default branch, or a Pages deploy on any branch, created since the pane started.
+// A pull request's run carries the head branch's name (a fork's may be main), so it never counts.
+const RUN_FIELDS = 'databaseId,workflowDatabaseId,workflowName,status,conclusion,createdAt,url,headBranch,event'
+const FAILED_RUN = ['failure', 'timed_out', 'startup_failure']
+// Merges one gh run list reply (newest first) into the kept runs. A cancelled or skipped run says nothing, so the run
+// before it stays; a run started again keeps its id and time, so its new result replaces the old one.
+export function mergeRuns(old: LiveRuns, rows: Record<string, unknown>[], main: string): LiveRuns {
+  const counted = rows.filter(
+    r => !String(r.event ?? '').startsWith('pull_request') && (r.headBranch === main || /\bpages\b/i.test(String(r.workflowName ?? ''))) && (when(r.createdAt) ?? 0) > old.from,
+  )
+  const list = new Map(old.list.map(r => [r.workflow, r]))
+  for (const r of [...counted].reverse()) {
+    const failed = FAILED_RUN.includes(String(r.conclusion))
+    if (r.status !== 'completed' || (!failed && r.conclusion !== 'success')) continue
+    const run = { workflow: Number(r.workflowDatabaseId), id: Number(r.databaseId), name: String(r.workflowName ?? ''), url: String(r.url ?? ''), at: when(r.createdAt) ?? 0, failed }
+    if (run.at >= (list.get(run.workflow)?.at ?? 0)) list.set(run.workflow, run)
+  }
+  return { ...old, running: counted.some(r => ['queued', 'in_progress', 'pending', 'requested'].includes(String(r.status))), list: [...list.values()] }
+}
+
+// One read of the runs; a failed one keeps the last known runs. A folder with no GitHub origin is not read.
+async function readRuns($: EngineInterface, old: LiveRuns): Promise<{ runs: LiveRuns } | { fail: 'limited' | 'missing' | 'failed' }> {
+  if ((await repoSlug($)) === null) return { fail: 'failed' }
+  if (mainBranch === null) {
+    const got = await runGh($, ['gh', 'repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'])
+    if ('fail' in got) return got
+    mainBranch = got.out
+  }
+  const got = await runGh($, ['gh', 'run', 'list', '--limit', '100', '--json', RUN_FIELDS])
+  if ('fail' in got) return got
+  try {
+    return { runs: mergeRuns(old, JSON.parse(got.out) as Record<string, unknown>[], mainBranch) }
+  } catch {
+    return { fail: 'failed' }
+  }
+}
+
 // One pass of the PR reads, apart from the helpers poll: every pull request due is read at once, in parallel.
 // No gh call at all in a headless session. A failed read keeps the last record.
 // force: a new pull request or an agent update came; the pass runs now, and still reads each one at most once a minute.
@@ -290,6 +331,11 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
   let fails: ('limited' | 'missing' | 'failed')[] = []
   // GitHub answered a read in this pass: only that ends a backoff.
   let answered = false
+  // The runs kept so far; another repository's do not count for this one.
+  const prev = await read($, live).catch(() => null)
+  let runs: LiveRuns = prev?.runs?.repo === repoDir ? prev.runs : { repo: repoDir, from: prev?.runs?.from ?? t, running: false, list: [] }
+  // Read beside the pull requests, so it holds up no card.
+  let runsRead: ReturnType<typeof readRuns> | null = null
   if (!limited && t - listAt >= PR_MS) {
     listAt = t
     const mine = await listMine($)
@@ -300,6 +346,7 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
       await update($, prRefsAtom, list => [...list, ...added.filter(r => !list.includes(r))].slice(-30))
       made = [...made, ...added]
     }
+    if (mine.fail !== 'limited' && mine.fail !== 'missing') runsRead = readRuns($, runs)
   }
   made = made.slice(-20)
   const itemRefs = [...new Set(((sum as { items?: { pr?: string | null }[] } | null)?.items ?? []).map(i => i.pr ?? null).filter((x): x is string => x !== null))].slice(0, 20)
@@ -307,7 +354,6 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
   // The record key: owner/name#number; a bare number belongs to the work's repository.
   const keyOf = (ref: string) => (ref.includes('#') || slug === null ? ref : `${slug}#${ref}`)
   const keys = [...new Set([...made, ...itemRefs.map(keyOf)])]
-  const prev = await read($, live).catch(() => null)
   const before = prev?.prRecords ?? {}
   const gap = (k: string) => (before[k]?.ci === 'running' ? CI_MS : PR_MS)
   const due = limited ? [] : keys.filter(k => !prFinal(before[k]) && t - (tried.get(k) ?? -Infinity) >= gap(k))
@@ -327,6 +373,13 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
     }),
   )
   fails = [...fails, ...got.flatMap(g => ('fail' in g && g.fail !== undefined ? [g.fail] : []))]
+  // A repository whose runs cannot be read (Actions off, no permission) is not "GitHub not read": only a rate limit
+  // and a missing gh count.
+  const gotRuns = runsRead === null ? null : await runsRead
+  if (gotRuns !== null && 'runs' in gotRuns) {
+    runs = gotRuns.runs
+    answered = true
+  } else if (gotRuns !== null && gotRuns.fail !== 'failed') fails.push(gotRuns.fail)
   if (fails.includes('limited') || fails.includes('missing')) {
     // Rate limited, or no GitHub CLI: stop reading for a while and keep the last records.
     limits = fails.includes('limited') ? limits + 1 : limits
@@ -342,7 +395,7 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
       bodies.set(g.k, g.body)
     }
   // The records go out first, so a new pull request shows at once; the model summaries follow in a second write.
-  await writePrs($, prev, keys, recs, itemRefs, keyOf, t, fails, due.length)
+  await writePrs($, prev, keys, recs, itemRefs, keyOf, t, fails, due.length, runs)
   // Each card's one-sentence summary, written by Haiku inside Claude Code from the title and the description: once per
   // pull request, and again only when either changes. Until then, and where traffic is off, the description's first sentences (the card shows two lines).
   // In parallel, and each text tried once per load, so a failing call never repeats every minute.
@@ -363,11 +416,11 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
       if (made !== null) recs[k] = { ...rec, summary: made, summaryBy: 'model' }
     }),
   )
-  await writePrs($, await read($, live).catch(() => prev), keys, recs, itemRefs, keyOf, t, fails, due.length)
+  await writePrs($, await read($, live).catch(() => prev), keys, recs, itemRefs, keyOf, t, fails, due.length, runs)
 }
 
 // Writes the pass's records, CI and freshness to the live state; nothing new writes nothing.
-async function writePrs($: EngineInterface, prev: Live | null, keys: string[], recs: Record<string, PrRecord>, itemRefs: string[], keyOf: (ref: string) => string, t: number, fails: string[], dueCount: number): Promise<void> {
+async function writePrs($: EngineInterface, prev: Live | null, keys: string[], recs: Record<string, PrRecord>, itemRefs: string[], keyOf: (ref: string) => string, t: number, fails: string[], dueCount: number, runs: LiveRuns): Promise<void> {
   const kept = Object.fromEntries(keys.filter(k => recs[k] !== undefined).map(k => [k, recs[k] as PrRecord]))
   // The next pass: when the list or a pull request not yet merged or closed is due, and not inside a backoff.
   prNextAt = Math.max(holdUntil, Math.min(listAt + PR_MS, ...keys.filter(k => !prFinal(kept[k])).map(k => (tried.get(k) ?? t) + (kept[k]?.ci === 'running' ? CI_MS : PR_MS))))
@@ -377,7 +430,7 @@ async function writePrs($: EngineInterface, prev: Live | null, keys: string[], r
   // prsReadAt: the last pass that read GitHub with no failure, so the view can say since when it is not read.
   const unread = t < holdUntil || fails.length > 0
   const readOk = !unread && (dueCount > 0 || listAt === t)
-  const fields = { prRecords: kept, ci, prsUnread: unread, prsReadAt: readOk ? t : (prev?.prsReadAt ?? null) }
+  const fields = { runs, prRecords: kept, ci, prsUnread: unread, prsReadAt: readOk ? t : (prev?.prsReadAt ?? null) }
   // Nothing new: no write, so the pane does not draw again for nothing.
   if ((Object.keys(fields) as (keyof typeof fields)[]).every(f => JSON.stringify(prev?.[f]) === JSON.stringify(fields[f]))) return
   try {

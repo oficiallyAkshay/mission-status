@@ -13,7 +13,8 @@ export type Panel = { id: string; kind: PanelKind; title: string; stage: string 
 export type ItemStatus = 'done' | 'now' | 'next' | 'failed' | 'needs'
 // id: the agent's stable id for its item (from the name when the agent sends none). The task-list steps are the
 // pane's own items, kept apart in `tasks`: no agent write deletes them.
-export type Item = { id?: string; phase: number; name: string; status: ItemStatus; after: string | null; parent: string | null; when: string | null; note?: string | null; n?: number; m?: number; text?: string; since?: number | null; pr?: string | null; doneAt?: number | null; steps?: string[] | null; step?: number | null; stepsParallel?: boolean; stepsSent?: StepEntry[] | null; stepSent?: number | null; promoted?: boolean; taskStep?: string | null; touchedAt?: number | null; parallel?: boolean | null; seenAt?: number | null; marked?: boolean }
+export type Item = { id?: string; phase: number; name: string; status: ItemStatus; after: string | null; parent: string | null; when: string | null; note?: string | null; n?: number; m?: number; text?: string; since?: number | null; pr?: string | null; doneAt?: number | null; steps?: string[] | null; step?: number | null; stepsParallel?: boolean; stepsSent?: StepEntry[] | null; stepSent?: number | null; promoted?: boolean; taskStep?: string | null; touchedAt?: number | null; parallel?: boolean | null; seenAt?: number | null; marked?: boolean; runUrl?: string }
+// runUrl: the item is a failed workflow run, the pane's own (store.ts deriveNow; never stored); its link.
 // marked: the done status is the marker's mark, not the agent's word (machine.ts mergeAll; never stored).
 // A sub-step as sent: a name, or { name, steps } for one that has its own sub-steps (it becomes its own nested item).
 // stepsParallel: the sub-steps run at the same time. stepsSent/stepSent: an item's steps and step as sent, kept when an
@@ -102,7 +103,12 @@ export type PrRecord = { ref: string; number: number; title: string; url: string
   additions?: number | null; deletions?: number | null; files?: number | null; review?: 'approved' | 'changes' | 'required' | null; base?: string | null; openedAt?: number | null }
 // CI of a pull request an item names: its state and when its checks started and finished.
 export type ItemCi = { state: 'running' | 'passing' | 'failing' | 'none'; start: number | null; end: number | null; mergedAt?: number | null; pr?: 'open' | 'draft' | 'merged' | 'closed' | 'conflict'; url?: string | null }
-export type Live = { helpers: Helper[]; prsUnread: boolean; prsReadAt?: number | null; ci?: Record<string, ItemCi>; prRecords?: Record<string, PrRecord> }
+// The newest run of one workflow that passed or failed, on the default branch or a Pages deploy (readers.ts).
+export type WorkflowRun = { workflow: number; id: number; name: string; url: string; at: number; failed: boolean }
+// The work's repository's runs. repo: the folder they were read in; from: when the pane started, so an older run does
+// not count; running: a run that counts still runs.
+export type LiveRuns = { repo: string | null; from: number; running: boolean; list: WorkflowRun[] }
+export type Live = { helpers: Helper[]; prsUnread: boolean; prsReadAt?: number | null; ci?: Record<string, ItemCi>; prRecords?: Record<string, PrRecord>; runs?: LiveRuns }
 
 declare module 'claude-code' {
   interface PluginState {

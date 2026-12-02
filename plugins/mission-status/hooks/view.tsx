@@ -275,13 +275,14 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
                 ? timeOfDay(x.doneAt ?? 0)
                 : null
           const word = state === 'done' ? 'done' : state === 'needs' ? 'needs you' : state === 'now' ? 'in progress' : state === 'failed' ? 'failed' : 'not started'
-          const mine = s.links.filter(lk => lk.item !== null && findRef(allItems, lk.item, x.phase) === x)
+          const mine = x.runUrl !== undefined ? [{ label: 'Run', href: x.runUrl }] : s.links.filter(lk => lk.item !== null && findRef(allItems, lk.item, x.phase) === x)
           const prNo = x.pr != null ? `#${String(x.pr).split('#').pop()}` : null
           return {
             id: key,
-            badge: badgeFor(st),
+            // A failed run's sign is amber: it is usually the agent's to fix, and no wait on the person.
+            badge: x.runUrl !== undefined ? failedBadgeSvg(16, undefined, undefined, true) : badgeFor(st),
             alt: `${x.name}: ${word}`,
-            fallback: <Text color={itemColor[x.status]}>{itemMark[x.status]}</Text>,
+            fallback: <Text color={x.runUrl !== undefined ? itemColor.needs : itemColor[x.status]}>{itemMark[x.status]}</Text>,
             // Body style for every item; the badge carries the state, the colour only steps back for done and later items.
             title: (
               <Text color={state === 'now' || state === 'needs' ? undefined : SUBTEXT} wrap="wrap">

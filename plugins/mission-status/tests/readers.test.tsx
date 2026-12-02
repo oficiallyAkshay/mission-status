@@ -236,6 +236,9 @@ type World = {
   limited?: boolean
   // Every gh call fails as an expired login does.
   authFail?: boolean
+  // gh run list answers, in a repository whose default branch is main; runsRaw: the reply text as it is.
+  runs?: Record<string, unknown>[]
+  runsRaw?: string
 }
 
 const pr = (ref: string, o: Record<string, unknown> = {}) => {
@@ -268,6 +271,8 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
       gh.push(a)
       if (w.limited) return ok('', 1, 'API rate limit exceeded for user')
       if (w.authFail) return ok('', 1, 'HTTP 401: Bad credentials')
+      if (a[1] === 'repo') return w.runs === undefined ? ok('', 1) : ok('main\n')
+      if (a[1] === 'run') return ok(w.runsRaw ?? JSON.stringify(w.runs ?? []))
       if (a[2] === 'list') return ok(JSON.stringify(w.mine ?? []))
       if (a[2] === 'view') {
         const ref = `${a[a.indexOf('-R') + 1]}#${a[3]}`
@@ -601,6 +606,168 @@ test('a forced pass inside a rate-limit hold keeps the backoff count; a good rea
   const third = gh.length
   await run(clock, 55_000)
   expect(gh.length).toBeGreaterThan(third)
+})
+
+// A workflow run as gh run list gives it; at: seconds after the session start (1 000 s on the test clock).
+const wfRun = (id: number, at: number, o: Record<string, unknown> = {}) => ({ databaseId: id, workflowDatabaseId: 1, workflowName: 'ci', status: 'completed', conclusion: 'failure', createdAt: new Date(1_000_000 + at * 1000).toISOString(), url: `https://github.com/acme/app/actions/runs/${id}`, headBranch: 'main', event: 'push', ...o })
+const PAGES = { workflowDatabaseId: 2, workflowName: 'pages build and deployment', event: 'dynamic', headBranch: 'gh-pages' }
+// What the pane draws of the failed runs: each run item's badge (its name and whether it is amber), the links and the
+// stage badges.
+const drawn = async ($: any, clock: any) => {
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await clock.settle()
+  const svgs = (await ui.findAll({ type: 'Svg' })).map((x: any) => ({ alt: String(x.props?.alt ?? ''), source: String(x.props?.source ?? '') }))
+  const links = (await ui.findAll({ type: 'Link' })).map((x: any) => String(x.props?.href ?? ''))
+  await ui.unmount()
+  return {
+    runs: svgs.filter((x: any) => / run failed: failed$/.test(x.alt)).map((x: any) => ({ name: x.alt.replace(/: failed$/, ''), amber: x.source.includes('#E5A23D') && !x.source.includes('#E5484D') })),
+    alts: svgs.map((x: any) => x.alt),
+    failedRed: svgs.filter((x: any) => /: failed$/.test(x.alt) && x.source.includes('#E5484D')).map((x: any) => x.alt),
+    links,
+  }
+}
+const runReads = (gh: string[][]) => gh.filter(a => a[1] === 'run').length
+
+test('failed runs: a failed run on main and a failed Pages deploy each add one amber item with its link to the Deploy stage, or the current stage, and the stage is not done', async ($, on) => {
+  const w: World = { prs: {}, runs: [wfRun(11, 20), wfRun(12, 25, PAGES)] }
+  const { clock } = await boot($, on, w)
+  // An agent's own failed item keeps the red sign beside the amber ones.
+  const items = [{ id: 'ship', phase: 2, name: 'Ship it', status: 'done' }, { id: 'bad', phase: 1, name: 'Broken step', status: 'failed' }]
+  await send($, { phase: 2, items })
+  await run(clock, 65_000)
+  const on1 = await drawn($, clock)
+  expect(on1.runs).toEqual([{ name: 'pages build and deployment run failed', amber: true }, { name: 'ci run failed', amber: true }])
+  expect(on1.links).toContain('https://github.com/acme/app/actions/runs/11')
+  expect(on1.links).toContain('https://github.com/acme/app/actions/runs/12')
+  expect(on1.alts).toContain('Deploy: open')
+  expect(on1.alts).not.toContain('Deploy: done')
+  expect(on1.failedRed).toEqual(['Broken step: failed'])
+  // With no Deploy stage the items sit on the current stage; past the last stage, on the last one.
+  await send($, { phase: 1, phases: ['Plan', 'Work'], items: [{ id: 'w', phase: 1, name: 'Work on it', status: 'done' }] })
+  await clock.settle()
+  const on2 = await drawn($, clock)
+  expect(on2.runs.length).toBe(2)
+  expect(on2.alts).toContain('Work: open')
+  await send($, { phase: 2, phases: ['Plan', 'Work'] })
+  expect((await drawn($, clock)).alts).toContain('Work: open')
+})
+
+test('failed runs: the item goes when a newer run succeeds, stays while it runs or a read fails, and a cancelled, older, pull request or branch run adds none', { timeoutMs: 30_000 }, async ($, on) => {
+  const w: World = {
+    prs: {},
+    runs: [
+      wfRun(1, -60),
+      wfRun(2, 10, { workflowDatabaseId: 3, workflowName: 'old', conclusion: 'cancelled' }),
+      wfRun(3, 10, { workflowDatabaseId: 4, workflowName: 'skip', conclusion: 'skipped' }),
+      wfRun(4, 10, { workflowDatabaseId: 5, workflowName: 'side', headBranch: 'feature/x' }),
+      wfRun(5, 10, { workflowDatabaseId: 6, workflowName: 'fork', event: 'pull_request' }),
+    ],
+  }
+  const { clock, gh } = await boot($, on, w)
+  const names = async () => (await drawn($, clock)).runs.map((x: any) => x.name)
+  await send($)
+  await run(clock, 65_000)
+  expect(runReads(gh)).toBeGreaterThan(0)
+  expect(await names()).toEqual([])
+  // It fails: the item shows.
+  w.runs = [wfRun(21, 70)]
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  // A newer run still runs, then is cancelled: the item stays.
+  w.runs = [wfRun(22, 130, { status: 'in_progress', conclusion: '' }), wfRun(21, 70)]
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  w.runs = [wfRun(22, 130, { conclusion: 'cancelled' })]
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  // A failed read, a reply that is no list and a rate-limited read keep it.
+  w.authFail = true
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  w.authFail = false
+  w.runsRaw = '{"message":"bad"}'
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  w.runsRaw = undefined
+  w.limited = true
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  // A newer run of another workflow succeeds: it stays. A newer run of its own does: it goes.
+  w.limited = false
+  w.runs = [wfRun(23, 400, { ...PAGES, conclusion: 'success' })]
+  await run(clock, 180_000)
+  expect(await names()).toEqual(['ci run failed'])
+  w.runs = [wfRun(24, 500, { conclusion: 'success' })]
+  await run(clock, 60_000)
+  expect(await names()).toEqual([])
+  // A failed run the person starts again keeps its id: its success clears it too.
+  w.runs = [wfRun(25, 600)]
+  await run(clock, 60_000)
+  expect(await names()).toEqual(['ci run failed'])
+  w.runs = [wfRun(25, 600, { conclusion: 'success' })]
+  await run(clock, 60_000)
+  expect(await names()).toEqual([])
+})
+
+test('failed runs: an agent update and the step marker leave the item as it is, and another repository drops it', async ($, on) => {
+  const w: World = { prs: {}, runs: [wfRun(11, 20)] }
+  const asks: string[] = []
+  const rows: any[] = []
+  resetMarker()
+  const { clock } = await boot($, on, w, o => {
+    o('env.get', () => ({ value: undefined }))
+    o('session.messages', () => ({ value: rows.slice() }))
+    o('session.id', () => ({ value: 's1' }))
+    o('fs.exists', () => ({ value: false }))
+    o('model.complete', (_: unknown, e: { prompt: string }) => (asks.push(e.prompt), { value: { isAnswered: true, text: JSON.stringify({ marks: [{ id: 'task:run:1', status: 'done' }, { id: 'tests', status: 'done' }] }), usage: {} } }))
+  })
+  const items = [{ id: 'tests', phase: 1, name: 'Write tests', status: 'now' }]
+  await send($, { items })
+  await run(clock, 65_000)
+  const before = (await drawn($, clock)).runs
+  expect(before).toEqual([{ name: 'ci run failed', amber: true }])
+  // Two marker checks agree on a done mark for it: the prompt does not name it and the mark is dropped.
+  for (const id of ['a', 'b']) {
+    rows.push({ role: 'assistant', text: '', toolUses: [{ tool_use_id: id, tool: 'Bash', input: { description: 'Fix CI' }, text: 'passed' }] })
+    await bash($, 'true')
+    await run(clock, 15_000)
+  }
+  expect(asks.length).toBeGreaterThan(1)
+  expect(asks.some(a => a.includes('Write tests'))).toBe(true)
+  expect(asks.some(a => a.includes('run failed'))).toBe(false)
+  expect((await drawn($, clock)).runs).toEqual(before)
+  // A whole new agent state, an update that names its id, and a patch that removes it change nothing.
+  await send($, { items: [{ id: 'other', phase: 1, name: 'Other work', status: 'now' }] })
+  await send($, { items: [{ id: 'task:run:1', phase: 2, name: 'ci run failed', status: 'done' }] })
+  await send($, { items: undefined, patch: [{ op: 'remove', id: 'task:run:1' }] })
+  expect((await drawn($, clock)).runs).toEqual(before)
+  // The work moves to another repository: the failed runs of the first are not its runs.
+  w.runs = []
+  await send($, { items: [], repo: '/other' })
+  await run(clock, 65_000)
+  expect((await drawn($, clock)).runs).toEqual([])
+})
+
+test('failed runs: a headless session makes no run read', { timeoutMs: 30_000 }, async ($, on) => {
+  const w: World = { prs: {}, headless: true, runs: [wfRun(11, 20)] }
+  const { clock, gh } = await boot($, on, w)
+  await run(clock, 3 * 60_000)
+  expect(gh).toEqual([])
+})
+
+test('failed runs: the idle rule waits for a run that still runs', { timeoutMs: 30_000 }, async ($, on) => {
+  const w: World = { prs: {}, runs: [wfRun(11, 20, { status: 'in_progress', conclusion: '' })] }
+  const { clock, gh } = await boot($, on, w)
+  await run(clock, 13 * 60_000)
+  const busy = runReads(gh)
+  await run(clock, 2 * 60_000)
+  expect(runReads(gh)).toBeGreaterThan(busy)
+  // The run ends: the next read sees it, then the session is idle.
+  w.runs = [wfRun(11, 20, { conclusion: 'success' })]
+  await run(clock, 2 * 60_000)
+  const quiet = runReads(gh)
+  await run(clock, 3 * 60_000)
+  expect(runReads(gh)).toBe(quiet)
 })
 
 // The plugin's live record as each write stores it.

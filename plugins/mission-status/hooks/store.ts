@@ -131,11 +131,17 @@ export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Su
     ci: (l as { ci?: Facts['ci'] } | null)?.ci ?? {},
     marks: m?.marks ?? {},
   }
-  const { cards: items, watches } = mergeAll(s, steps, base)
+  const { cards, watches } = mergeAll(s, steps, base)
+  // Each failed run (readers.ts) is one more item, on the Deploy stage or else the current one, in the pane's own id
+  // space: no agent update and no mark reaches it.
+  const deploy = s.phases.indexOf('Deploy')
+  const phase = deploy >= 0 ? deploy : Math.max(0, Math.min(s.phase, s.phases.length - 1))
+  const failedRuns = (l?.runs?.list ?? []).filter(r => r.failed).map((r): Item => ({ id: `task:run:${r.workflow}`, phase, name: `${r.name} run failed`, status: 'failed', after: null, parent: null, when: null, parallel: true, runUrl: r.url }))
+  const items = [...cards, ...failedRuns]
   // Each running helper that names one step, by the helper's id.
   const hosts = new Map<string, Item>()
   for (const h of helpers) {
-    const x = hostOf(items, h.description)
+    const x = hostOf(cards, h.description)
     if (x !== null) hosts.set(h.id, x)
   }
   const facts = { ...base, hostKeys: [...hosts.values()].map(itemKey) }
