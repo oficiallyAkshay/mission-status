@@ -29,6 +29,8 @@ const STEPS = [
   { content: 'Write the tests', status: 'pending' },
 ]
 
+// The harness refuses a second hook on one event and matcher in a test ('registered twice'): record calls inside boot.
+// The hooks run in a separate module instance, so a setter exported by the plugin does not reach it: answer a state.get.
 // The world beneath the plugin, traffic off, so the reminders and the turn hold would show.
 const boot = async ($: any, on: any, o: { kept?: Record<string, unknown>; transcript?: string; headless?: boolean; placed?: boolean } = {}) => {
   const w = { opened: [] as string[], tools: [] as string[], commands: [] as string[], runs: [] as string[], prompts: [] as any[], modelCalls: 0 }
