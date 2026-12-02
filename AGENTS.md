@@ -35,6 +35,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 ## Checks
 
 - Run `scripts/check.sh` before a pull request; it is the only type-check, as CI cannot get the engine's types. It finds them beside a loaded dev copy, or in the dev-mods copy when `DEV_MODS` names the dev-mods session folder, or set `CC_TYPES` to the engine's `claude-code.d.ts`; with none found it fails and lists where it looked. It exits non-zero when any step fails; `bash tests/check.test.sh` tests that. It fails on unused locals.
+- Dev copy: turn the installed copy off first (`scripts/sync-dev.sh <dev-mods session folder>` refuses while it is on and prints the commands), load the plugin-authoring skill in the session, and confirm the dev folder is watched: the pane reloads after the copy. `bash tests/sync-dev.test.sh` tests the refusal.
 - `ui.find` ignores `alt` and `href`: use `findAll` and filter in the test.
 - Tests that advance many minutes of virtual time set `timeoutMs`.
 
