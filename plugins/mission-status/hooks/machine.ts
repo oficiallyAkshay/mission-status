@@ -10,20 +10,22 @@ import { cap, findRef, idOf } from './model'
 // no spinner), done, failed, next (not started), needs (it waits on the person: an approval, a sign-off, an answer;
 // no spinner).
 export type NodeStatus = 'running' | 'open' | 'done' | 'failed' | 'next' | 'needs'
+// A stage has one more: skipped (the work passed it and it holds no items), complete but never ticked as done.
+export type StageStatus = NodeStatus | 'skipped'
 
 // What the pane knows besides the agent's tree. turnOpen: a main-loop turn runs now. waiting: the turn waits on the
-// person (a question is open). hostKey: the item that holds the running helpers, or null. marks: the marker's kept
-// marks by item id, each with the time it was kept.
+// person (a question is open). hostKeys: the items a running helper names. marks: the marker's kept marks by item id,
+// each with the time its check began.
 export type Facts = {
   turnOpen: boolean
   waiting: boolean
   helpersRunning: boolean
-  hostKey: string | null
+  hostKeys: readonly string[]
   ci: Record<string, ItemCi | undefined>
   marks: Record<string, { status: 'done' | 'now' | 'failed' | 'needs'; at: number } | undefined>
 }
 
-export const NO_FACTS: Facts = { turnOpen: false, waiting: false, helpersRunning: false, hostKey: null, ci: {}, marks: {} }
+export const NO_FACTS: Facts = { turnOpen: false, waiting: false, helpersRunning: false, hostKeys: [], ci: {}, marks: {} }
 
 export const itemKey = (x: Item) => `item-${x.phase}-${x.id ?? idOf(x.name)}`
 export const stageKey = (k: number) => `stage-${k}`
@@ -40,9 +42,12 @@ export function mergeAll(s: NonNullable<Summary>, steps: Task[], facts: Facts): 
   // work once. A bound step draws no row of its own; its item takes its status.
   const bindings = bindSteps(s.items, steps)
   const items = s.items.map(x => {
-    // A mark newer than the agent's own last word on the item stands in for its status.
+    // A mark newer than the agent's own last word on the item stands in for its status. A done mark is a guess: it does
+    // not stand while the item's own pull request is open, and derive does not tick it while the work before it is open.
     const mark = facts.marks[x.id ?? idOf(x.name)]
-    const base = mark !== undefined && mark.at > (x.touchedAt ?? 0) ? { ...x, status: mark.status } : x
+    const prOpen = x.pr != null && ['open', 'draft', 'conflict'].includes(facts.ci[x.pr]?.pr ?? '')
+    const stands = mark !== undefined && mark.at > (x.touchedAt ?? 0) && !(mark.status === 'done' && prOpen)
+    const base = stands ? { ...x, status: mark.status, ...(mark.status === 'done' ? { marked: true } : {}) } : x
     if (base.status === 'done') return base
     // A merged pull request closes the item, unless the agent named the item after the merge: the work went on.
     const mergedAt = x.pr != null ? (facts.ci[x.pr]?.mergedAt ?? null) : null
@@ -84,36 +89,18 @@ export function interleave(items: Item[], fromSteps: Item[]): Item[] {
   return out
 }
 
-// Words that carry meaning, for matching a step to an item.
-const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'then', 'that', 'this', 'its', 'run', 'add'])
-const wordsOf = (text: string) => new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP.has(w)))
-
-// Which item each task-list step is: the agent's own link (taskStep) first, then the same name, then one name inside
-// the other, then the item whose words overlap the step's most (half or more of the smaller set). Any stage counts:
-// a step is slotted in the stage that ran when it first appeared, and the agent's item for the same work may sit in a
-// later one; an item in the step's own stage wins a tie. A step with no match stays its own row.
+// Which item each task-list step is: the agent's own link (taskStep) first, then exactly the same name. A shared word is
+// never enough: "Run tests" must not tick "Write tests". Any stage counts: a step is slotted in the stage that ran when
+// it first appeared, and the agent's item for the same work may sit in a later one; an item in the step's own stage wins
+// a tie. A step with no match stays its own row.
 export function bindSteps(items: Item[], steps: Task[]): Map<Task, Item> {
   const out = new Map<Task, Item>()
   const norm = (t: string) => t.trim().toLowerCase()
   for (const t of steps) {
     const n = norm(t.name)
     const byLink = items.find(x => norm(x.taskStep ?? '') === n)
-    const byName = items.find(x => norm(x.name) === n)
-    const contains = (x: Item) => norm(x.name).length >= 4 && (n.includes(norm(x.name)) || norm(x.name).includes(n))
-    const byContain = items.find(x => x.phase === t.phase && contains(x)) ?? items.find(contains)
-    let best: Item | undefined
-    let bestScore = 0
-    const tw = wordsOf(t.name)
-    for (const x of items) {
-      const xw = wordsOf(x.name)
-      const shared = [...tw].filter(w => xw.has(w)).length
-      const score = (Math.min(tw.size, xw.size) === 0 ? 0 : shared / Math.min(tw.size, xw.size)) + (x.phase === t.phase ? 0.001 : 0)
-      if (shared >= 1 && score >= 0.5 && score > bestScore) {
-        best = x
-        bestScore = score
-      }
-    }
-    const hit = byLink ?? byName ?? byContain ?? best
+    const same = items.filter(x => norm(x.name) === n)
+    const hit = byLink ?? same.find(x => x.phase === t.phase) ?? same[0]
     if (hit !== undefined) out.set(t, hit)
   }
   return out
@@ -134,21 +121,23 @@ export type ItemInput = {
   live: boolean
   hosting: boolean
 }
-export type RuleOut = { status: NodeStatus; why: 'child' | 'dependency' | 'gate' | null }
+export type RuleOut<S = NodeStatus> = { status: S; why: 'child' | 'dependency' | 'gate' | null }
 
 // I1 failed: the agent says so, or its own open pull request's checks fail.
-// I1a needs: the agent says it waits on the person; never running, whatever runs under it or in the session.
+// I1a needs: the agent says it waits on the person, or a child does (derive counts a wait at any depth below as a
+//     child's); never running, whatever runs under it or in the session.
 // I1b waiting: its prerequisite is not done, so nothing in it can run: open if a child has started, else next. A done
 //     claim is not held here (a finished piece of work is a fact); only an explicit wait holds a done claim (I3).
 // I2 running: a child runs (a running child always has a running parent).
 // I3 the agent says done: done only when every child and the dependency are done; else open, with the reason.
-// I4 running: it holds the session's running helpers.
+// I4 running: a running helper names it.
 // I5 the agent says now: running while a turn runs and waits on nobody; else open.
 // I6 open: a child has started (open, done, failed or needs under a parent not yet started).
 // I7 next: nothing has started.
 export function itemRule(i: ItemInput): RuleOut {
   if (i.claim === 'failed' || i.ciFailing) return { status: 'failed', why: null }
   if (i.claim === 'needs') return { status: 'needs', why: null }
+  if (i.kids.includes('needs')) return { status: 'needs', why: i.claim === 'done' ? 'child' : null }
   if (i.blocked && i.claim !== 'done') return { status: i.kids.some(k => k !== 'next') ? 'open' : 'next', why: 'dependency' }
   if (i.kids.includes('running')) return { status: 'running', why: null }
   if (i.claim === 'done') {
@@ -167,18 +156,18 @@ export function itemRule(i: ItemInput): RuleOut {
 // active: the current stage or one sent as active. ahead: after. Past the last stage, every stage counts as passed.
 export type StageInput = { items: readonly NodeStatus[]; gates: 'none' | 'met' | 'unmet'; position: 'passed' | 'active' | 'ahead'; live: boolean }
 
-// S1 running: an item runs.  S2 needs: an item waits on the person and none runs.  S3 failed: an item failed.
+// S1 needs: an item waits on the person, whatever else runs.  S2 running: an item runs.  S3 failed: an item failed.
 // S4 its work is finished: done when its gates are met; else open, waiting for the gate. Finished means it has items
 //    and every one is done (wherever the stage number stands: the agent's number lags the work), or it has no items
-//    and the stage number has passed it.
+//    and the stage number has passed it: then it is skipped, as no work in it was seen done.
 // S5 active: running while a turn runs; else open.
 // S6 open when an item has started; else next.
-export function stageRule(i: StageInput): RuleOut {
-  if (i.items.includes('running')) return { status: 'running', why: null }
+export function stageRule(i: StageInput): RuleOut<StageStatus> {
   if (i.items.includes('needs')) return { status: 'needs', why: null }
+  if (i.items.includes('running')) return { status: 'running', why: null }
   if (i.items.includes('failed')) return { status: 'failed', why: null }
   const finished = i.items.length > 0 ? i.items.every(x => x === 'done') : i.position === 'passed'
-  if (finished) return i.gates === 'unmet' ? { status: 'open', why: 'gate' } : { status: 'done', why: null }
+  if (finished) return i.gates === 'unmet' ? { status: 'open', why: 'gate' } : { status: i.items.length > 0 ? 'done' : 'skipped', why: null }
   if (i.position === 'passed') return { status: 'open', why: 'child' }
   if (i.position === 'active') return { status: i.live ? 'running' : 'open', why: null }
   return { status: i.items.some(x => x !== 'next') ? 'open' : 'next', why: null }
@@ -190,7 +179,7 @@ export const claimMet = (c: Count) =>
 
 export type Derived = {
   item: (x: Item) => NodeStatus
-  stage: (k: number) => NodeStatus
+  stage: (k: number) => StageStatus
   // A gate shows met only when the agent claims it and every item of its stage is done.
   gateMet: (c: Count) => boolean
   // The tree the machine judged: an item's children and its dependency, with every cycle cut.
@@ -250,6 +239,9 @@ export function derive(s: NonNullable<Summary>, items: Item[], facts: Facts): De
     return false
   }
   // The implicit order: an item with no wait of its own follows the sibling sent just before it, unless it is parallel.
+  // The agent's items and the task-list rows each keep their own order: the pane places a row among the items by time,
+  // so a row's place holds up no item and an item holds up no row.
+  const isStep = (x: Item) => x.id?.startsWith('task:') === true
   const prevMap = new Map<Item, Item | undefined>()
   for (const x of items) {
     const d = findRef(items, x.after, x.phase, x)
@@ -257,7 +249,7 @@ export function derive(s: NonNullable<Summary>, items: Item[], facts: Facts): De
   }
   for (const x of items) {
     if (depMap.get(x) !== undefined || x.parallel === true) continue
-    const siblings = items.filter(y => stageOf(y) === stageOf(x) && parentOf.get(y) === parentOf.get(x))
+    const siblings = items.filter(y => isStep(y) === isStep(x) && stageOf(y) === stageOf(x) && parentOf.get(y) === parentOf.get(x))
     const i = siblings.indexOf(x)
     const p = i > 0 ? siblings[i - 1] : undefined
     if (p !== undefined && !reaches(p, x)) prevMap.set(x, p)
@@ -268,6 +260,8 @@ export function derive(s: NonNullable<Summary>, items: Item[], facts: Facts): De
   const live = facts.turnOpen && !facts.waiting
 
   const memo = new Map<Item, NodeStatus>()
+  // The items that wait on the person, or hold one that does at any depth: a failed parent between hides no wait.
+  const waits = new Set<Item>()
   const reasons = new Map<string, string>()
   const visiting = new Set<Item>()
   // Blocked: its prerequisite is not done, or its parent is blocked (nothing inside waiting work runs).
@@ -293,15 +287,18 @@ export function derive(s: NonNullable<Summary>, items: Item[], facts: Facts): De
     const dep = depOf(x)
     const ci = x.pr != null ? facts.ci[x.pr] : undefined
     const held = blocker(x)
+    const kidWaits = kids.some(k => waits.has(k))
     const out = itemRule({
-      claim: x.status,
+      // A done mark is the marker's guess: it ticks nothing while the work before it is open.
+      claim: x.marked === true && held !== null ? 'next' : x.status,
       blocked: held !== null,
-      kids: kidStates,
+      kids: kidWaits ? [...kidStates, 'needs'] : kidStates,
       dep: dep === undefined ? 'none' : item(dep),
       ciFailing: ci?.state === 'failing' && ci.mergedAt == null,
       live,
-      hosting: facts.hostKey === itemKey(x) && facts.helpersRunning,
+      hosting: facts.hostKeys.includes(itemKey(x)) && facts.helpersRunning,
     })
+    if (kidWaits || out.status === 'needs') waits.add(x)
     if (out.why === 'child') reasons.set(itemKey(x), `${x.name} waits for its step "${kids.find((_, i) => kidStates[i] !== 'done')?.name ?? ''}"`)
     if (out.why === 'dependency') reasons.set(itemKey(x), `${x.name} waits for "${(held ?? dep)?.name ?? ''}"`)
     visiting.delete(x)
@@ -313,8 +310,8 @@ export function derive(s: NonNullable<Summary>, items: Item[], facts: Facts): De
   const gatesOf = (k: number) => (s.counts ?? []).filter(c => c.phase === k && c.when !== undefined)
   // Every item of the stage is done (or it has none).
   const workDone = (k: number) => items.filter(x => stageOf(x) === k).every(x => item(x) === 'done')
-  const stageMemo = new Map<number, NodeStatus>()
-  const stage = (k: number): NodeStatus => {
+  const stageMemo = new Map<number, StageStatus>()
+  const stage = (k: number): StageStatus => {
     const known = stageMemo.get(k)
     if (known !== undefined) return known
     const mine = items.filter(x => stageOf(x) === k)
@@ -324,12 +321,14 @@ export function derive(s: NonNullable<Summary>, items: Item[], facts: Facts): De
     const out = stageRule({ items: states, gates: gates.length === 0 ? 'none' : gates.every(claimMet) ? 'met' : 'unmet', position, live })
     if (out.why === 'child') reasons.set(stageKey(k), `${s.phases[k] ?? 'The stage'} waits for "${mine.find((_, i) => states[i] !== 'done')?.name ?? ''}"`)
     if (out.why === 'gate') reasons.set(stageKey(k), `${s.phases[k] ?? 'The stage'} waits for its gate "${gates.find(c => !claimMet(c))?.when ?? ''}"`)
-    stageMemo.set(k, out.status)
-    return out.status
+    // A panel's met gate is measured work: a passed stage with one is done, with no items too. An agent's gate is a claim.
+    const status = out.status === 'skipped' && gates.some(c => c.panel !== undefined) ? 'done' : out.status
+    stageMemo.set(k, status)
+    return status
   }
 
-  // Never all done while an item waits on the person.
-  const allDone = total > 0 && s.phases.every((_, k) => stage(k) === 'done') && !facts.helpersRunning && !items.some(x => item(x) === 'needs')
+  // Never all done while an item waits on the person. A skipped stage is complete.
+  const allDone = total > 0 && s.phases.every((_, k) => stage(k) === 'done' || stage(k) === 'skipped') && !facts.helpersRunning && !items.some(x => item(x) === 'needs')
   const gateMet = (c: Count) => claimMet(c) && (c.phase === undefined || c.phase === null ? true : workDone(c.phase))
   return { item, stage, gateMet, kids: kidsOf, dep: depOf, pre: preOf, blocked: x => blocker(x) !== null, stageOf, reason: key => reasons.get(key) ?? null, allDone }
 }
@@ -359,7 +358,7 @@ export function brokenRules(s: NonNullable<Summary>, items: Item[], facts: Facts
     if (st === 'done' && dep !== undefined && d.item(dep) !== 'done') out.push(`1: ${x.name} is done but its dependency ${dep.name} is not`)
     if (st === 'done' && kidsOf(x).some(k => d.item(k) !== 'done')) out.push(`2: ${x.name} is done with an open child`)
     for (const k of kidsOf(x)) if (d.item(k) === 'running' && st !== 'running' && st !== 'failed' && st !== 'needs') out.push(`3: ${k.name} runs under ${x.name}, which is ${st}`)
-    const evidence = (facts.turnOpen && !facts.waiting) || (facts.hostKey === itemKey(x) && facts.helpersRunning) || kidsOf(x).some(k => d.item(k) === 'running')
+    const evidence = (facts.turnOpen && !facts.waiting) || (facts.hostKeys.includes(itemKey(x)) && facts.helpersRunning) || kidsOf(x).some(k => d.item(k) === 'running')
     if (st === 'running' && !evidence) out.push(`4: ${x.name} runs with no live evidence`)
     const pre = d.pre(x)
     if (st === 'running' && pre !== undefined && d.item(pre) !== 'done') out.push(`10: ${x.name} runs before ${pre.name} is done`)

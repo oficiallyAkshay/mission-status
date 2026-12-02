@@ -1,8 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { brokenRules, derive, type Facts, itemKey, itemRule, mergeItems, NO_FACTS, type NodeStatus, stageRule, timeOf } from '../hooks/machine'
+import { brokenRules, derive, type Facts, itemKey, itemRule, mergeItems, NO_FACTS, type NodeStatus, type StageStatus, stageRule, timeOf } from '../hooks/machine'
 import { openItems } from '../hooks/marker'
 import { applyGoal, applyPlan, applyUpdate, goalOf, asTemplates, CAP_BYTES, CHECK_MS, FIRST_REMINDER, HOLD_TEXT, prRefsInTranscript, REMINDER, REMIND_MS, RULE, skillSteps, templatesLine, TURN_TEXT } from '../hooks/model'
-import { addJob, applyWakeup, jobsAtTurnEnd, settleRuns, stopJob } from '../hooks/store'
+import { addJob, applyWakeup, hostOf, jobsAtTurnEnd, settleRuns, stopJob } from '../hooks/store'
+import { UPDATE_SCHEMA } from '../hooks/update-schema'
 import { applyNotifications, applyOutput, isWatchItem, jobName, spark, trendWord, watchRows } from '../hooks/watches'
 import { type Item, type Summary, type Task } from '../types'
 
@@ -525,11 +526,11 @@ function randomState(r: () => number): { s: NonNullable<Summary>; steps: Task[];
     // Parents and waits point at earlier items, sometimes at later ones or at themselves, so loops get made too.
     const parent = same.length > 0 && r() < 0.4 ? (pick(r, same).id ?? null) : r() < 0.05 ? `i${i + 1}` : null
     const after = same.length > 0 && r() < 0.3 ? (pick(r, same).id ?? null) : null
-    items.push({ id: `i${i}`, phase: ph, name: `Item ${i}`, status: pick(r, ['now', 'next', 'done', 'failed', 'done', 'now'] as const), after, parent, when: null, since: null, touchedAt: 0 } as Item)
+    items.push({ id: `i${i}`, phase: ph, name: `Item ${i}`, status: pick(r, ['now', 'next', 'done', 'failed', 'done', 'now', 'needs'] as const), after, parent, when: null, since: null, touchedAt: 0 } as Item)
   }
   const s = { project: 'P', ticket: null, links: [], goalLine: null, stage: 'build', phases, phase, symptom: null, hypotheses: [], waitingOn: null, waitingSince: 0, counts: [], items, active: r() < 0.2 ? [Math.floor(r() * phases.length)] : [], template: null, starts: [], ends: [], change: null, at: 0 } as unknown as NonNullable<Summary>
   const steps: Task[] = Array.from({ length: Math.floor(r() * 3) }, (_, k) => ({ name: `Step ${k}`, status: pick(r, ['now', 'next', 'done'] as const), phase: Math.floor(r() * phases.length), since: null }))
-  const facts: Facts = { ...NO_FACTS, turnOpen: r() < 0.6, waiting: r() < 0.1, helpersRunning: r() < 0.2, hostKey: null }
+  const facts: Facts = { ...NO_FACTS, turnOpen: r() < 0.6, waiting: r() < 0.1, helpersRunning: r() < 0.2, hostKeys: [] }
   return { s, steps, facts }
 }
 
@@ -540,7 +541,7 @@ test('2,000 random trees and facts: every sanity rule holds on every derive', ()
     const { s, steps, facts } = randomState(r)
     const items = mergeItems(s, steps, facts)
     const host = items.find(x => x.status === 'now' && x.phase === s.phase)
-    const f = { ...facts, hostKey: host !== undefined && r() < 0.5 ? itemKey(host) : null }
+    const f = { ...facts, hostKeys: host !== undefined && r() < 0.5 ? [itemKey(host)] : [] }
     const d = derive(s, items, f)
     for (const b of brokenRules(s, items, f, d)) failures.push(`seed ${seed}: ${b}`)
   }
@@ -647,6 +648,7 @@ test('item table: every one of 35,840 inputs keeps the rules (done needs done ch
               if (claim === 'needs' && !ciFailing && status !== 'needs') bad.push(`needs hidden ${tag}`)
               if (claim === 'needs' && status === 'running') bad.push(`needs runs ${tag}`)
               if (kids.includes('needs') && status === 'done') bad.push(`done over a needs child ${tag}`)
+              if (kids.includes('needs') && status !== 'failed' && status !== 'needs') bad.push(`needs child hidden by ${status} ${tag}`)
               if (blocked && status === 'running') bad.push(`runs before its prerequisite is done ${tag}`)
               if (claim === 'next' && kids.every(k => k === 'next') && !hosting && !ciFailing && status !== 'next') bad.push(`starts by itself ${tag}`)
               if ((claim === 'failed' || ciFailing) && status !== 'failed') bad.push(`failure hidden ${tag}`)
@@ -659,13 +661,14 @@ test('item table: every one of 35,840 inputs keeps the rules (done needs done ch
 
 test('stage table against an independent spec, over every input: items, gates, position and turn', () => {
   // The spec in plain words, written apart from the table: what the owner would call true.
-  const spec = (items: NodeStatus[], gates: 'none' | 'met' | 'unmet', position: 'passed' | 'active' | 'ahead', live: boolean): NodeStatus => {
+  const spec = (items: NodeStatus[], gates: 'none' | 'met' | 'unmet', position: 'passed' | 'active' | 'ahead', live: boolean): StageStatus => {
+    if (items.includes('needs')) return 'needs' // something in it waits on the person, whatever else runs
     if (items.includes('running')) return 'running' // something in it runs
-    if (items.includes('needs')) return 'needs' // something in it waits on the person
     if (items.includes('failed')) return 'failed' // something in it failed
     const allDone = items.length > 0 && items.every(x => x === 'done')
     const emptyAndPassed = items.length === 0 && position === 'passed'
-    if ((allDone || emptyAndPassed) && gates !== 'unmet') return 'done' // its work is finished and its gate is met
+    if (allDone && gates !== 'unmet') return 'done' // its work is finished and its gate is met
+    if (emptyAndPassed && gates !== 'unmet') return 'skipped' // the work passed it, and it never held any
     if (allDone || emptyAndPassed) return 'open' // finished work, gate not met: waits for the gate
     if (position === 'active') return live ? 'running' : 'open' // the agent works here now
     return items.some(x => x !== 'next') || position === 'passed' ? 'open' : 'next' // started, or behind the agent
@@ -734,26 +737,24 @@ test('an item outside the stage list belongs to the nearest stage, so "all done"
 const it = (id: string, phase: number, status: string, extra: Partial<Item> = {}) => ({ id, phase, name: id, status, after: null, parent: null, when: null, ...extra }) as Item
 const one = (items: Item[], phases: string[], phase: number) => ({ phases, phase, active: [], items } as unknown as NonNullable<Summary>)
 
-test('the owner\'s Report card: one row runs, in order, and the checklist step is the same row, not a duplicate', () => {
+test('the owner\'s Report card: the agent\'s items run in order, and a checklist step under another name is its own row', () => {
   const items = [it('Revenue chart', 0, 'done'), it('Package bundle', 0, 'next'), it('Write digest', 0, 'now'), it('Verify release', 0, 'next')]
   const s = one(items, ['Report'], 0)
   const steps: Task[] = [{ name: 'Package and write the digest', status: 'now', phase: 0, since: null }]
   const facts = { ...NO_FACTS, turnOpen: true }
   const merged = mergeItems(s, steps, facts)
-  expect(merged.length).toBe(4)
+  expect(merged.length).toBe(5)
   const d = derive(s, merged, facts)
-  const running = merged.filter(x => d.item(x) === 'running').map(x => x.name)
-  // The step binds to "Package bundle" (it named it first among equals) or "Write digest"; either way only work whose
-  // predecessor is done runs, and nothing runs out of order.
-  expect(running.length).toBeLessThanOrEqual(1)
+  // Only the step's own row runs: "Write digest" waits for "Package bundle", and nothing runs out of order.
+  expect(merged.filter(x => d.item(x) === 'running').map(x => x.name)).toEqual(['Package and write the digest'])
   for (const x of merged) if (d.item(x) === 'running') expect(d.pre(x) === undefined || d.item(d.pre(x) as Item) === 'done').toBe(true)
   expect(d.item(merged[2] as Item)).not.toBe('running')
   expect(brokenRules(s, merged, facts, d)).toEqual([])
 })
 
-test('the owner\'s Analyze card: the checklist step joins "Warehouse load", and later items wait', () => {
+test('the owner\'s Analyze card: the checklist step the agent linked joins "Warehouse load", and later items wait', () => {
   const items = [
-    it('Warehouse load', 0, 'now'),
+    it('Warehouse load', 0, 'now', { taskStep: 'Load warehouse and run queries' }),
     it('Load tables', 0, 'done', { parent: 'Warehouse load' }),
     it('Run queries', 0, 'now', { parent: 'Warehouse load' }),
     it('Revenue tests', 0, 'next'),
@@ -834,8 +835,8 @@ test('the standing rule sends watches to the strip, not to items', () => {
   expect(RULE).toContain('never send an item that repeats one')
 })
 
-test('the owner\'s Plan and Build cards: a task-list step slotted in an earlier stage binds to the agent\'s item for it, so no work shows twice', () => {
-  const items = [it('Your go on plan', 1, 'done'), it('Order fix', 2, 'done'), it('Watches strip', 2, 'done'), it('Site update', 2, 'now')]
+test('the owner\'s Plan and Build cards: a task-list step slotted in an earlier stage binds to the agent\'s item linked to it, so no work shows twice', () => {
+  const items = [it('Your go on plan', 1, 'done'), it('Order fix', 2, 'done'), it('Watches strip', 2, 'done', { taskStep: 'Watches strip above stage cards' }), it('Site update', 2, 'now', { taskStep: 'Site: add four features' })]
   const s = one(items, ['Answer', 'Plan', 'Build', 'Ship'], 2)
   const steps: Task[] = [
     { name: 'Order rows by when they first appeared', status: 'done', phase: 1 },
@@ -938,12 +939,119 @@ test('parallel lets an item run beside the one before it; without it, it waits',
 test('a checklist step with no matching item stays its own row; a matched one never draws twice', () => {
   const items = [it('Write docs', 0, 'next')]
   const steps: Task[] = [
-    { name: 'Write the docs', status: 'now', phase: 0, since: null },
+    { name: 'write docs', status: 'now', phase: 0, since: null },
     { name: 'Deploy to staging', status: 'next', phase: 0, since: null },
   ]
   const merged = mergeItems(one(items, ['S'], 0), steps, NO_FACTS)
   expect(merged.map(x => x.name)).toEqual(['Write docs', 'Deploy to staging'])
   expect(merged[0]?.status).toBe('now')
+})
+
+test('false tick: a step named Run tests leaves the item Write tests not done and reaches done in its own row', () => {
+  const items = [it('Write tests', 0, 'now'), it('Ship', 0, 'next')]
+  const steps: Task[] = [{ name: 'Run tests', status: 'done', phase: 0, doneAt: 5 }]
+  const facts = { ...NO_FACTS, turnOpen: true }
+  const s = one(items, ['Build'], 0)
+  const merged = mergeItems(s, steps, facts)
+  const d = derive(s, merged, facts)
+  const of = (name: string) => d.item(merged.find(x => x.name === name) as Item)
+  expect([of('Write tests'), of('Run tests')]).toEqual(['running', 'done'])
+})
+
+test('binding: the same name and the agent\'s own link still bind; the same name in the step\'s own stage wins', () => {
+  const items = [it('Run tests', 0, 'now'), it('run tests', 1, 'now'), it('Write docs', 1, 'next', { taskStep: 'Draft the manual' })]
+  const steps: Task[] = [{ name: 'Run tests', status: 'done', phase: 1 }, { name: 'draft the manual', status: 'done', phase: 0 }]
+  expect(mergeItems(one(items, ['A', 'B'], 1), steps, NO_FACTS).map(x => x.status)).toEqual(['now', 'done', 'done'])
+})
+
+test('order: an unbound step placed before the agent\'s item does not hold it up, and the item does not hold up the step', () => {
+  const items = [it('Write tests', 0, 'now', { seenAt: 2000 }), it('Ship', 0, 'next', { seenAt: 2000 })]
+  const steps: Task[] = [{ name: 'Look around', status: 'now', phase: 0, seenAt: 1000 }]
+  const facts = { ...NO_FACTS, turnOpen: true }
+  const s = one(items, ['Build'], 0)
+  const merged = mergeItems(s, steps, facts)
+  const d = derive(s, merged, facts)
+  expect(merged.map(x => [x.name, d.item(x)])).toEqual([['Look around', 'running'], ['Write tests', 'running'], ['Ship', 'next']])
+})
+
+test('a passed stage with no items is skipped, not done, and does not block all done; an unmet gate holds it open; an item brings back the rules', () => {
+  const items = [it('Ship it', 1, 'done')]
+  const s = one(items, ['Plan', 'Ship'], 2)
+  const d = derive(s, items, NO_FACTS)
+  expect([d.stage(0), d.stage(1), d.allDone]).toEqual(['skipped', 'done', true])
+  const gated = { ...s, counts: [{ phase: 0, when: 'Plan approved', label: 'Plan', text: 'Waiting' }] } as never
+  const dg = derive(gated, items, NO_FACTS)
+  expect([dg.stage(0), dg.allDone]).toEqual(['open', false])
+  const late = [...items, it('Late work', 0, 'next')]
+  expect(derive({ ...s, items: late } as never, late, NO_FACTS).stage(0)).toBe('open')
+})
+
+test('false tick: a done mark never ticks an item whose own pull request is open, or whose earlier sibling is not done', () => {
+  const marks = { merge: { status: 'done' as const, at: 20 } }
+  for (const pr of ['open', 'draft', 'conflict'] as const) {
+    const own = [it('Merge', 0, 'next', { id: 'merge', pr: '7', touchedAt: 10 })]
+    const facts: Facts = { ...NO_FACTS, marks, ci: { '7': { state: 'passing', start: null, end: null, mergedAt: null, pr } } }
+    const s = one(own, ['Ship'], 0)
+    const merged = mergeItems(s, [], facts)
+    expect(derive(s, merged, facts).item(merged[0] as Item)).toBe('next')
+  }
+  // No pull request on the item: the approval before it still waits.
+  const items = [it('Look approval', 0, 'needs', { touchedAt: 10 }), it('Merge', 0, 'next', { id: 'merge', touchedAt: 10 })]
+  const s = one(items, ['Ship'], 0)
+  const facts: Facts = { ...NO_FACTS, marks }
+  const merged = mergeItems(s, [], facts)
+  expect(derive(s, merged, facts).item(merged[1] as Item)).toBe('next')
+  // The approval given, the mark stands.
+  const ok = [it('Look approval', 0, 'done'), items[1] as Item]
+  const okMerged = mergeItems(one(ok, ['Ship'], 0), [], facts)
+  expect(derive(one(ok, ['Ship'], 0), okMerged, facts).item(okMerged[1] as Item)).toBe('done')
+})
+
+test('false tick: only the item\'s own pull request closes it, and only a merge after the agent last named the item', () => {
+  const items = [it('Merge', 0, 'next', { pr: '7', touchedAt: 10 })]
+  const merged = (ci: Facts['ci']) => mergeItems(one(items, ['Ship'], 0), [], { ...NO_FACTS, ci })[0]?.status
+  const at = (mergedAt: number) => ({ state: 'passing' as const, start: null, end: null, mergedAt, pr: 'merged' as const })
+  expect(merged({ '77': at(20), 'other/repo#7': at(20), '17': at(20) })).toBe('next')
+  expect(merged({ '7': at(5) })).toBe('next')
+  expect(merged({ '7': at(20) })).toBe('done')
+})
+
+test('needs first: a wait below a running parent makes the parent, the grandparent and the stage show needs, also beside a running item', () => {
+  const items = [
+    it('top', 0, 'now'),
+    it('mid', 0, 'now', { parent: 'top' }),
+    it('approve', 0, 'needs', { parent: 'mid' }),
+    it('code', 0, 'now', { parent: 'mid', parallel: true }),
+  ]
+  const s = one(items, ['Build'], 0)
+  const facts = { ...NO_FACTS, turnOpen: true }
+  const d = derive(s, items, facts)
+  expect(items.map(d.item)).toEqual(['needs', 'needs', 'needs', 'running'])
+  expect(d.stage(0)).toBe('needs')
+  expect(brokenRules(s, items, facts, d)).toEqual([])
+  // A failed parent keeps its failure; the wait still reaches the grandparent.
+  const failed = items.map(x => (x.id === 'mid' ? ({ ...x, status: 'failed' }) as Item : x))
+  const df = derive({ ...s, items: failed } as never, failed, facts)
+  expect(failed.map(df.item).slice(0, 2)).toEqual(['needs', 'failed'])
+  // A parent the agent called done says what holds it.
+  const closed = items.map(x => (x.id === 'top' ? ({ ...x, status: 'done' }) as Item : x))
+  const dc = derive({ ...s, items: closed } as never, closed, facts)
+  expect(dc.item(closed[0] as Item)).toBe('needs')
+  expect(dc.reason(itemKey(closed[0] as Item))).toContain('mid')
+})
+
+test('helpers: a helper belongs to the one step its description names by name or id; none, or more than one, is null', () => {
+  const items = [it('Write tests', 0, 'now'), it('Fix parser', 0, 'now', { id: 'fix-parser-2' }), it('Docs', 1, 'next', { id: 'tests' }), it('Review', 0, 'now'), it('Review', 1, 'next')]
+  const of = (text: string) => hostOf(items, text)?.name ?? null
+  expect(of('Write tests for the reader')).toBe('Write tests')
+  expect(of('help with fix-parser-2, then report')).toBe('Fix parser')
+  // A shared word, a plain-word id, a part of a word, two steps and two steps of one name match nothing.
+  for (const text of ['Run the tests', 'scan things', 'Rewrite testsuite', 'Write tests and fix parser', 'Review the diff', '']) expect(of(text)).toBeNull()
+})
+
+test('the standing rule says to mark a step needs when it asks; the update tool names no Merge card', () => {
+  expect(RULE).toContain('When you ask the person something or wait for their answer, mark that step needs')
+  expect(JSON.stringify(UPDATE_SCHEMA)).not.toContain('Merge card')
 })
 
 test('all done is false while any item needs the person', () => {

@@ -146,7 +146,7 @@ test('a panel that names a stage holds it open until every value is measured, an
   expect((await ui.findAll({ type: 'Button' })).some((x: any) => /Dashboard/.test(String(x.props?.label ?? '')))).toBe(true)
   let seen = await alts(ui)
   expect(seen).toContain('Measure: open')
-  expect(seen).toContain('Ship: done')
+  expect(seen).toContain('Ship: skipped')
   expect(seen.filter((a: string) => /^Gate/.test(a))).toEqual(['Gate: held measured'])
   await ui.unmount()
   // Every value measured: the gate is met and the stage is done. The change is saved.

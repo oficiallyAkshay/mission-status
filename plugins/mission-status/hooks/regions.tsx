@@ -6,7 +6,7 @@ import { type WatchRow, spark, trendWord } from './watches'
 import { stepsRailSvg, prIconSvg, checkIconSvg, branchIconSvg, commitIconSvg, badgeSvg, exitSvg, flowLineSvg, waitsLineSvg } from './bars'
 import { age, cap } from './model'
 import type { deriveNow } from './store'
-import { type NodeStatus, stageKey } from './machine'
+import { type NodeStatus, type StageStatus, itemKey, stageKey } from './machine'
 import { updateText } from './update-line'
 import { setAutoUpdate, updateNow } from './update'
 import { blocks, CHEV, durationOf, INDENT, SUBTEXT, ACCENT_TEXT } from './blocks'
@@ -50,6 +50,8 @@ export type Region = {
 export type HeaderState = {
   s: Derived['s']
   turnOpen: boolean
+  // A question to the person is open.
+  waiting: boolean
   // The later of the agent's last update and the start of the running turn: stale time counts from here.
   staleFrom: number
   t: number
@@ -65,7 +67,7 @@ export type HeaderState = {
 // The header: the title; the goal below.
 export function header($: EngineInterface, r: Region, h0: HeaderState) {
   const { Box, Text, Link, Button } = r
-  const { s, turnOpen, staleFrom, t, seen, clock, upd, auto, isDone, readFailed, askUpdate } = h0
+  const { s, turnOpen, waiting, staleFrom, t, seen, clock, upd, auto, isDone, readFailed, askUpdate } = h0
   return (
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
@@ -74,10 +76,12 @@ export function header($: EngineInterface, r: Region, h0: HeaderState) {
         </Box>
         {/* How old the agent's last update is; it goes back to 0s with each update. */}
         <Box flexShrink={0}>
-          {/* One state in one place: out of date (the agent ignored two reminders) wins over Live, so the header never
-              says Live and out of date at once; else Live while a turn runs; else how long ago the session last did
-              anything the pane saw. */}
-          {s.mayBeOutOfDate === true ? (
+          {/* One state in one place: an open question to the person comes first; then out of date (the agent ignored two
+              reminders), so the header never says Live and out of date at once; else Live while a turn runs; else how
+              long ago the session last did anything the pane saw. */}
+          {waiting ? (
+            <Text color="warning">Waiting on you</Text>
+          ) : s.mayBeOutOfDate === true ? (
             <Text color="warning">May be out of date</Text>
           ) : turnOpen ? (
             <Text color={ACCENT_TEXT}>Live</Text>
@@ -118,6 +122,20 @@ export function header($: EngineInterface, r: Region, h0: HeaderState) {
         </Box>
       )}
       {readFailed && <Text color="error" wrap="wrap">The pane could not read part of its stored state. It shows the last good view.</Text>}
+    </Box>
+  )
+}
+
+// One wait on the person: the step's name, and the press that goes to it.
+export type Need = { key: string; name: string; onPress: () => void }
+// The one line above the tabs, on every tab, while something waits on the person: how many, and each by name.
+export function needsLine(r: Pick<Region, 'Box' | 'Text' | 'Button'>, needs: readonly Need[]): RenderChildren {
+  const { Box, Text, Button } = r
+  if (needs.length === 0) return null
+  return (
+    <Box key="needs-line" width="100%" flexDirection="row" gap={1} flexWrap="wrap" alignItems="center">
+      <Text color="warning" weight="semibold">{`Needs you: ${needs.length}`}</Text>
+      {needs.map(n => <Button key={n.key} label={n.name} onPress={n.onPress} />)}
     </Box>
   )
 }
@@ -316,11 +334,12 @@ export type StageState = {
   toggleWatch: (id: string) => Promise<unknown>
   // Hides ended watches the person removed, on the Watches tab.
   removeWatches: (ids: string[]) => Promise<unknown>
-  hostKey: string | null
+  // The step each running helper names, by the helper's id.
+  hosts: Map<string, Item>
   stageState: (k: number) => 'done' | 'now' | 'next'
-  stageTimeText: (k: number, st: NodeStatus) => string | null
-  badgeFor: (st: NodeStatus, size?: number) => string
-  needsWord: (st: NodeStatus, key: string) => RenderChildren
+  stageTimeText: (k: number, st: StageStatus) => string | null
+  badgeFor: (st: StageStatus, size?: number) => string
+  needsWord: (st: StageStatus, key: string) => RenderChildren
   toggle: (k: number) => Promise<unknown>
   itemCards: (list: Item[], depth: number) => RenderChildren
   isRoot: (x: Item) => boolean
@@ -342,7 +361,7 @@ export function stageCard(r: Region, c: StageState, name: string, k: number) {
   // The time on the stage: its running time, live while it runs, its total once done; nothing open or ahead.
   const ran = stStage === 'running' || stStage === 'done' ? stageTimeText(k, stStage) : null
   const links = s.links.filter(lk => lk.phase === k && lk.item === null)
-  const word = stStage === 'done' ? 'done' : stStage === 'running' ? 'in progress' : stStage === 'next' ? 'not started' : stStage === 'needs' ? 'needs you' : 'open'
+  const word = stStage === 'done' ? 'done' : stStage === 'running' ? 'in progress' : stStage === 'next' ? 'not started' : stStage === 'needs' ? 'needs you' : stStage === 'skipped' ? 'skipped' : 'open'
   return B.Card({
     id: stageKey(k),
     active: stStage === 'running',
@@ -350,9 +369,9 @@ export function stageCard(r: Region, c: StageState, name: string, k: number) {
       B.Row({
         id: stageKey(k),
         align: 'center',
-        badge: svg(badgeFor(stStage), `${name}: ${word}`, 16, `stage-badge-${k}`, undefined, 16) ?? <Text>{state === 'done' ? '✓' : state === 'now' ? '●' : '○'}</Text>,
-        title: <Text weight="semibold" dimColor={state === 'next'}>{name}</Text>,
-        meta: [needsWord(stStage, stageKey(k)), ran !== null && B.Time({ key: `stage-time-${k}`, children: ran })],
+        badge: svg(badgeFor(stStage), `${name}: ${word}`, 16, `stage-badge-${k}`, undefined, 16) ?? <Text>{stStage === 'done' ? '✓' : state === 'now' ? '●' : '○'}</Text>,
+        title: <Text weight="semibold" dimColor={state === 'next' || stStage === 'skipped'}>{name}</Text>,
+        meta: [needsWord(stStage, stageKey(k)), stStage === 'skipped' && B.Caption({ key: `stage-skipped-${k}`, children: 'Skipped' }), ran !== null && B.Time({ key: `stage-time-${k}`, children: ran })],
         control: B.Control({ id: String(k), open: isOpen, onPress: canFold ? () => void toggle(k) : undefined }),
         body: [
           links.length > 0 && linkRow(links, `links-stage-${k}`),
@@ -381,9 +400,11 @@ export function stageCard(r: Region, c: StageState, name: string, k: number) {
 // the space after the row sits inside it, so the line never breaks between folded stages.
 export function foldedCard(r: Region, c: StageState, name: string, k: number, gates: string[], hasMore: boolean, isLast: boolean) {
   const { Text, B, svg } = r
-  const { stageTimeText, toggle } = c
-  const ran = stageTimeText(k, 'done')
-  const pic = svg(badgeSvg('done', 0, 16), `${name}: done`, 16, `fold-badge-${k}`, undefined, 16)
+  const { machine, stageTimeText, toggle } = c
+  // A skipped stage (passed, with no items) folds the same way, in grey: a hollow ring and the word, never a tick.
+  const skipped = machine.stage(k) === 'skipped'
+  const ran = skipped ? null : stageTimeText(k, 'done')
+  const pic = svg(badgeSvg(skipped ? 'next' : 'done', 0, 16), `${name}: ${skipped ? 'skipped' : 'done'}`, 16, `fold-badge-${k}`, undefined, 16)
   return B.Card({
     id: `fold-${k}`,
     flat: true,
@@ -393,10 +414,11 @@ export function foldedCard(r: Region, c: StageState, name: string, k: number, ga
       space: !isLast,
       badge:
         pic === null
-          ? <Text color="success">✓</Text>
+          ? <Text color={skipped ? SUBTEXT : 'success'}>{skipped ? '○' : '✓'}</Text>
           : [B.Trunk({ id: `fold-up-${k}`, on: k > 0, source: waitsLineSvg }), pic, B.Trunk({ id: `fold-down-${k}`, on: !isLast, source: waitsLineSvg })],
       title: <Text dimColor>{name}</Text>,
       meta: [
+        skipped && B.Caption({ key: `fold-skipped-${k}`, children: 'Skipped' }),
         gates.length > 0 && B.Caption({ key: `fold-gates-${k}`, children: `✓ ${gates.join(' · ')}` }),
         ran !== null && B.Time({ key: `fold-time-${k}`, children: ran }),
       ],
@@ -475,17 +497,30 @@ function watchCards(r: Region, c: StageState, rows: readonly WatchRow[]): Render
     return B.Card({ id: `watch-card-${w.id}`, active: w.endedAt === null, flat: folded, children: watchBlock(r, c, w, folded, lines) })
   })
 }
-// The Watches tab: every watch, running first, then the ended ones newest first.
+// The Watches tab: every watch, running first, then the ended ones newest first. The running helpers lead: each under
+// the step it names, then one count line over the helpers that name no single step.
 export function watchesTab(r: Region, c: StageState) {
-  const { Box, Text } = r
+  const { Box, Text, B } = r
   const rows = c.watches
+  const hostOfRow = (w: WatchRow) => (w.source === 'helper' ? c.hosts.get(w.id.replace(/^helper-/, '')) : undefined)
+  const steps = [...new Set(rows.map(hostOfRow).filter((x): x is Item => x !== undefined))]
+  const loose = rows.filter(w => w.source === 'helper' && hostOfRow(w) === undefined)
+  const rest = rows.filter(w => w.source !== 'helper')
   const endedIds = rows.filter(w => w.endedAt !== null).map(w => w.id)
   return (
     <Box flexDirection="column" alignItems="stretch" gap={2} paddingBottom={1}>
       {r.tabRow}
       <Box width="100%" flexDirection="column" gap={1}>
         {sectionHead(r, 'watches-all', 'Watching (Beta)', rows.length === 0 ? null : countOf(rows), endedIds.length > 0 ? { label: 'Remove ended', onPress: () => void c.removeWatches(endedIds) } : undefined)}
-        {rows.length === 0 ? <Text color="subtle">No watches in this session.</Text> : watchCards(r, c, rows)}
+        {rows.length === 0 && <Text color="subtle">No watches in this session.</Text>}
+        {steps.map(x => (
+          <Box key={`helpers-${itemKey(x)}`} width="100%" flexDirection="column" gap={0}>
+            <Text weight="semibold" wrap="wrap">{x.name}</Text>
+            <Box width="100%" flexDirection="column" gap={1} paddingLeft={INDENT}>{watchCards(r, c, rows.filter(w => hostOfRow(w) === x))}</Box>
+          </Box>
+        ))}
+        {loose.length > 0 && B.Caption({ key: 'helpers-loose', children: `${loose.length} ${loose.length === 1 ? 'helper names' : 'helpers name'} no single step` })}
+        {watchCards(r, c, [...loose, ...rest])}
       </Box>
     </Box>
   )
@@ -645,6 +680,7 @@ export function progressTab(r: Region, c: StageState) {
             // A finished stage whose gates are all met folds to one line: its badge, name, gates and time. The
             // person's + opens the full card again.
             const hasMore = allItems.some(x => x.phase === k) || s.links.some(l => l.phase === k)
+            // (A skipped stage counts as finished here: stageState says done for both.)
             if (met && !opened.includes(k)) {
               rows.push(
                 <Box width="100%" flexDirection="column" gap={0} key={`flow-${k}`}>
@@ -678,13 +714,15 @@ export function progressTab(r: Region, c: StageState) {
   )
 }
 
+// A runbook step that waits on the person.
+export const isMine = (x: RunbookStep) => x.status !== 'done' && x.waitsOn !== null && /^(you|your)\b/i.test(x.waitsOn)
+
 export function runbookTab(r: Region, book: Runbook) {
   const { Box, Text, B, svg, linkRow, tabRow } = r
   // The runbook view: the summary, the rail, then the steps in order: done ones dim, the current one in the
   // accent, the rest plain. A wait on the person reads "Needs your ...".
   const m = book.steps.length
   const doneN = book.steps.filter(x => x.status === 'done').length
-  const isMine = (x: RunbookStep) => x.status !== 'done' && x.waitsOn !== null && /^(you|your)\b/i.test(x.waitsOn)
   const mine = book.steps.map((x, k) => ({ x, k })).filter(({ x }) => isMine(x))
   const nowStep = book.steps.find(x => x.status === 'now') ?? null
   const waitText = (x: RunbookStep) => (x.waitsOn === null ? null : /^(you|your)\b/i.test(x.waitsOn) ? `Needs ${x.waitsOn}` : `Waits on ${x.waitsOn}`)
