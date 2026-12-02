@@ -13,7 +13,7 @@ export async function openPane($: EngineInterface, opts: Parameters<EngineInterf
   return askOpen($, opts)
 }
 
-// Asks the app to open a pane whatever the surface list says: the person's own /mission-status uses it, since the app
+// Asks the app to open a pane whatever the surface list says: the person's own start uses it, since the app
 // can show a session while that list is empty. True only when the app draws the pane now: an open it does not draw
 // resolves with isPlaced false, and a refusal rejects; both are false here, never thrown.
 export function askOpen($: EngineInterface, opts: Parameters<EngineInterface['ui']['open']>[0]): Promise<boolean> {

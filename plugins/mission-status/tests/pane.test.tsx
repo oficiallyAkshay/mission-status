@@ -33,6 +33,7 @@ const start = async ($: any, on: any, agents: unknown[] = [], skipProcess = fals
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   // The agent sends its states inside a turn: a turn runs, so its work in progress runs too.
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
 }
@@ -348,9 +349,9 @@ test('a wait is a quiet subtitle, and keeps an acronym as written', async ($, on
   await ui.unmount()
 })
 
-test('empty: before any update', async $ => {
+test('empty: before the start', async $ => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await text(ui, /^No progress yet\. The agent sends the first state/)).toBeTruthy()
+  expect(await text(ui, /^No progress yet\. Type \/mission-status to start/)).toBeTruthy()
   await ui.unmount()
 })
 
@@ -841,7 +842,7 @@ test('the header says Live while a turn runs, and after it ends the age of the n
 })
 
 // The app can show a session while its surface list is empty: the automatic opens ask nothing then, but the person's own
-// /mission-status asks once and answers from what the app did.
+// /mission-status asks once and answers from what the app did. The session is the app's own, so an attach came.
 const openRun = async ($: any, on: any, surfaces: string[], answer: 'placed' | 'unplaced' | 'rejects' = 'placed') => {
   const asked: string[] = []
   on('tool.register', () => ({ value: {} }))
@@ -858,12 +859,19 @@ const openRun = async ($: any, on: any, surfaces: string[], answer: 'placed' | '
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('tool.call', { tool: 'Bash' }, () => ({ result: 'ok' }))
+  on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
   await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
-  // The 5th tool call would open the pane by itself; the agent's first update would too.
   for (let k = 0; k < 6; k++) await $.tool.call({ tool: 'Bash', command: 'ls' } as never)
+  // Nothing asked before the start, which asks once.
+  expect(asked).toEqual([])
+  const out = (await $.command.run({ command: 'mission-status', args: '' } as never)) as { text?: string }
+  const byStart = asked.filter(id => id === 'progress')
+  asked.length = 0
+  // The agent's first update opens the pane.
   const update = (await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 0 })) as { result?: string }
-  return { asked, update }
+  return { asked, update, out, byStart }
 }
 
 test('no surface attached: the automatic opens never ask, so the app prints no "no surface" line', async ($, on) => {
@@ -872,17 +880,15 @@ test('no surface attached: the automatic opens never ask, so the app prints no "
 })
 
 test('no surface attached but the app accepts: /mission-status asks to open the pane once and says it is open', async ($, on) => {
-  const { asked } = await openRun($, on, [])
-  const out = (await $.command.run({ command: 'mission-status', args: '' } as never)) as { text?: string }
-  expect(asked).toEqual(['progress'])
+  const { out, byStart } = await openRun($, on, [])
+  expect(byStart).toEqual(['progress'])
   expect(out?.text ?? '').toBe('The Mission status pane is open.')
 })
 
 for (const answer of ['unplaced', 'rejects'] as const) {
   test(`the open is ${answer}: /mission-status says the pane did not open`, async ($, on) => {
-    const { asked } = await openRun($, on, [], answer)
-    const out = (await $.command.run({ command: 'mission-status', args: '' } as never)) as { text?: string }
-    expect(asked).toEqual(['progress'])
+    const { out, byStart } = await openRun($, on, [], answer)
+    expect(byStart).toEqual(['progress'])
     expect(out?.text ?? '').toMatch(/did not open/)
   })
 
@@ -902,7 +908,7 @@ test('no surface attached: the update says the pane did not open and names /miss
 
 test('the open is placed: the update says the pane shows the new state', async ($, on) => {
   const { update } = await openRun($, on, ['desktop'])
-  expect(update?.result ?? '').toMatch(/The pane shows the new state \(version 1\)/)
+  expect(update?.result ?? '').toMatch(/The pane shows the new state \(version 2\)/)
 })
 }
 
@@ -930,6 +936,7 @@ const start = async ($: any, on: any) => {
   on('turn.complete', () => ({ text: '' }))
   on('tool.call', { tool: 'Bash' }, () => ({ result: 'ok' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
   return clock
 }
@@ -1133,6 +1140,7 @@ const start = async ($: any, on: any) => {
   on('tool.call', () => ({ result: 'ok' }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
 }
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 // The plugin's state as the engine stores it, read the way every reader reads it: through normalize.
@@ -1288,6 +1296,7 @@ const start = async ($: any, on: any) => {
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
 }
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
@@ -1504,6 +1513,7 @@ test('a local Markdown link opens the document pane, which draws the file as Mar
   on('fs.read', () => ({ value: '# The plan\n\nOne line.' }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, links: [{ phase: 0, label: 'Plan', href: '/tmp/plan.md' }], items: [{ phase: 0, name: 'a', status: 'done' }] } as never)
   const ui = await $.ui.mount({ ...PANE, requestId: 'progress', surface: 'desktop' })
   // Stage 0 is done and folded: open it first.

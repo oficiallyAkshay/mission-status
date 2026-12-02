@@ -54,16 +54,15 @@ export type Summary = {
   at: number
   // The write counter: every write adds one; an older write never replaces a newer one.
   version?: number
-  // Set by the pane: the pane opened by itself and waits for the agent's first state.
+  // Set by the pane: the person started the pane and it waits for the agent's first state.
   waitingForAgent?: boolean
   // Set by the pane after 2 ignored reminders; the view shows "May be out of date".
   mayBeOutOfDate?: boolean
   // The newest version the agent sent, kept inside the state so the check and the write read the same value.
   agentVersion?: number
 } | null
-// The freshness triggers' own record (store.ts): tool calls, the stale window and the reminders.
+// The freshness triggers' own record (store.ts): the stale window and the reminders.
 export type Fresh = {
-  calls: number
   lastAgentAt: number | null
   windowFrom: number
   steps: number

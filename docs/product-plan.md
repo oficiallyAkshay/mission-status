@@ -4,13 +4,14 @@
 People who run long Claude Code sessions ask "where are we?" again and again, and get long text answers that are hard to skim and go stale at once.
 
 ## Outcome
-A person installs the pane with one command. In the Claude desktop app, every session with real work shows a live view of its progress beside the chat: the goal, the stages, what runs now, what gates each stage, the merge state, and the state of each subsession it started.
+A person installs the pane with one command. In the Claude desktop app, every session the person starts it in shows a live view of its progress beside the chat: the goal, the stages, what runs now, what gates each stage, the merge state, and the state of each subsession it started.
 
 ## Owner rulings that fix scope (2026-11-24)
 Desktop app only (no terminal or VS Code view). Ten stage templates ship. The nine special type blocks and the subsessions below are not built. Onboarding has a WebGL shader background. No tickets. The only settings are auto-update (on or off) and saveTemplate (the agent saves a set of stages as a personal template). Dark and light themes. Public repository and marketplace, MIT. Metrics on by default once onboarding has shown the switch, off with it or /pane-metrics off; PostHog Cloud US, one PostHog project, with product "mission-status".
 
 ## Definitions
-- Real-work session: a session with 5 or more tool calls (tool calls only).
+- Start: the person runs `/mission-status`, or sends a message with "start mission status" on a line of its own (0.23.0). It brings back the session's saved pane, or builds one from the task list, and opens it. Before it, no pane, rule, reminder, held turn, update tool, Welcome or usage count (the two update events apart). A plugin reload keeps a started session; a resumed session waits for a start.
+- Real-work session: a session with 5 or more tool calls after the start (tool calls only).
 - Subsession (not built): a separate Claude session that another session started (the app links them as parent and child). Subagents inside one session are helpers, not subsessions.
 
 ## v1 scope
@@ -27,9 +28,9 @@ Desktop app only (no terminal or VS Code view). Ten stage templates ship. The ni
 4i. Waits and false ticks (0.20.0): a wait on the person below a running parent makes the parent, any grandparent and the stage show needs, also beside a running item; the header reads "Waiting on you" only while a question is open; every tab opens with one Needs you line (count and step names, runbook steps too), each name a press to its step, and no line when nothing waits. A task-list step binds to an agent item only by the agent's taskStep link or by the same name (its own stage first); any other step is its own row and neither holds up the agent's items nor waits for them. A passed stage with no items is skipped (a grey hollow ring, no tick) and does not block all done; an unmet gate keeps it open, and a panel's measured gate makes it done. A step-marker mark is as old as the start of its check, and a done mark does not tick an item whose own pull request is open. On the Watches tab a helper sits under the one step its description names by name or id; the rest follow one count line.
 4j. Failed runs (0.21.0): the once-a-minute GitHub pass also reads the workflow runs of the work's repository (its default branch's name, then the newest 100 runs: workflow name, status, result, branch, event, time, link) and keeps the newest run of each workflow that passed or failed. A run counts on the default branch, or as a Pages deploy on any branch, when it was created after the pane started; a pull request's run never counts. Each failed one is an amber item with its link on the Deploy stage, or the current stage with no Deploy stage, which is then not done. It goes when a newer run of that workflow succeeds; a cancelled or skipped run, a run still running and a failed read change nothing. The item is the pane's own: no agent update or mark touches it. A run still running holds off the idle rule.
 4h. Dashboard tab (0.19.0): readouts of values, beside Progress while there is a panel. Four kinds: counter, progress bar, table and status board. The agent sends them with the update tool's panels field, or a background script prints PANEL: lines of JSON; one merge by id takes both, with a cap of 12 panels of 4 KB each. Code works out the derived column, the totals, the colors and each panel's measured n of m. A panel that names a stage is one more gate of it, met once every value is measured. Panels are saved and restored with the pane. Trend and chart panels come later.
-4d. /goal (0.15.0): a /goal prompt starts the pane with that goal as its goal line and project name, or sets the goal line of the pane that runs; stages and items stay, and the agent is asked to send stages that fit.
+4d. /goal (0.15.0): a /goal prompt sets the goal line of the pane that runs, and does nothing before the start; stages and items stay, and the agent is asked to send stages that fit.
 5. Subsessions (NOT BUILT): each subsession has its own pane, with its own state, at its own level. In the parent's pane, each subsession is one card in the stage where the parent started it: its title, its current stage, its status words, its timer, and its state (running, waiting on the person, done, failed). A click on the card opens that subsession. The parent reads each child's state from a shared store on the machine. Each session's hooks (not the pane on screen) write their entry under the session id, atomically, with a heartbeat time. With no heartbeat for 60 s and no live session, the card shows "Stopped". The parent never sends child state itself.
-6. Onboarding at first run: a WebGL shader as the app background during onboarding only (still frames under Reduce Motion), a 15 second live demo made from the pane's own parts, the metrics switch, on by default.
+6. Onboarding at the person's first start: a WebGL shader as the app background during onboarding only (still frames under Reduce Motion), a 15 second live demo made from the pane's own parts, the metrics switch, on by default.
 7. Metrics: on by default once the onboarding has shown the switch; off at any time.
 8. Dark and light themes.
 9. Auto-update: the mod keeps itself current. At start and every 6 hours it checks the public repository's latest release (one request to the GitHub releases API, no account or session data, skipped when `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set). A newer release installs by itself through `claude plugin update` between turns (never during a turn) and the mod reloads in place; the pane shows one line, "Updated to 1.2.0", for a minute. A failed update keeps the running version, retries at the next check, and after 3 failures shows "Update failed" with a manual command. A release that changes the schema migrates the stored state, so an update never empties the pane. A copy installed from a folder (development) never updates itself. Metrics events: `update_ok`, `update_failed` (code only).
@@ -55,8 +56,8 @@ Terminal and VS Code views. Tickets and ticket readers. User settings beyond the
 ## How the state stays current
 | Trigger | Who acts | What changes |
 |---|---|---|
-| First turn of real work | Agent, by a standing rule in its instructions | Picks the type and sends the first full state; the pane opens |
-| The 5th tool call with no agent state | Pane | Opens by itself with the Custom type built from the task list, marked "Waiting for the agent", and sends the reminder at once |
+| The person's start | Pane | Brings back the saved pane, or builds the Custom type from the task list, marked "Waiting for the agent"; opens, starts its reads and gives the agent the rule |
+| After the start | Agent, by the standing rule | Picks the type and sends the first full state |
 | Every meaningful change | Agent, same rule | Sends the full state; looks again at the stages and the type |
 | After each context compaction | Pane | Puts the standing rule back into the agent's context |
 | Task list changes, tool calls, turn start and end | Pane, no agent call | Items, status words, timers |
@@ -80,14 +81,14 @@ Status words and items update as small patches. Tests measure the tokens of each
 | Measure | Definition | Target |
 |---|---|---|
 | Progress asks | Prompts sorted as progress questions by a fixed, published, local word list, per real-work session, followed over time. No holdback and no comparison group (owner, 2026-11-25). Event: `progress_ask` (yes or no) | falls over time |
-| Adoption | Share of real-work sessions (by tool calls) that show a pane. Events: `session_real_work`, `pane_shown` | 80% |
+| Adoption | Share of real-work sessions (by tool calls after the start) that show a pane; sessions the person never starts are not counted. Events: `session_real_work`, `pane_shown` | 80% |
 | Usage | Installs (unique `distinct_id`; one install is one device), sessions that showed the pane (`pane_shown`), projects tracked (unique `project_id` per install, from `project_tracked`), pull requests tracked (unique `pr_id` per install, from `pr_tracked`) | followed, no target |
 | Accuracy | Share of agent updates whose current stage holds the open task-list step; the device computes it and sends yes or no. Event: `update_accuracy` | 90% |
 | Freshness | Share of stale reminders followed by an update within 3 steps. Events: `stale_reminder`, `update_after_reminder` | 90% |
 | Health | Render errors per 1,000 renders. Events: `render` (count), `render_error` (code) | under 1 |
 
 ## Done when
-A fresh Mac installs it from the public marketplace with one command; every real-work session shows the pane; all ten templates render in the owner's app (the nine type blocks and subsessions are not built) and pass his look check; a bad state keeps the last good view; one live test each passes for auto-update (an older install updates to a new release by itself and keeps its state), the compaction rule, the stale reminder, the held turn end, the auto-open at the 5th tool call, a crashed child (shows Stopped) and a cloud child (shows "state not available here"), with results reported as counts; an unknown app version falls back to plain text with a clear message; tests and a front-end review pass; the owner approves the public release.
+A fresh Mac installs it from the public marketplace with one command; every session the person starts shows the pane; all ten templates render in the owner's app (the nine type blocks and subsessions are not built) and pass his look check; a bad state keeps the last good view; one live test each passes for auto-update (an older install updates to a new release by itself and keeps its state), the compaction rule, the stale reminder, the held turn end, the start by the person, a crashed child (shows Stopped) and a cloud child (shows "state not available here"), with results reported as counts; an unknown app version falls back to plain text with a clear message; tests and a front-end review pass; the owner approves the public release.
 
 ## Order
 Schema and triggers -> (types, subsessions, metrics, onboarding) in parallel -> (core polish, Merge card cases, light theme) in parallel -> packaging -> release checks. The name, brand and site run in their own session.

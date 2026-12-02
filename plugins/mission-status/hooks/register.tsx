@@ -2,15 +2,15 @@ import { askOpen, openPaneAuto } from './surface'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Job, Panel, Summary, Task, Wakeup } from '../types'
-import { RULE, UPDATE_TOOL, applyGoal, goalOf, CAP_BYTES, applyPlan, applyUpdate, argsOf, bytesOf, checkUpdate, idOf, normalize, parentLoops, refusalOf, stepsStarted, PR_MAKERS, prRefsIn, prRefsInLines, branchesIn, unionRefs, byteLength, skillSteps, withSkillRunbook, TEMPLATES_KEY, asTemplates, templatesLine } from './model'
+import { RULE, START_TEXT, UPDATE_TOOL, autoSummary, isTypedStart, plansInLines, applyGoal, goalOf,CAP_BYTES, applyPlan, applyUpdate, argsOf, bytesOf, checkUpdate, idOf, normalize, parentLoops, refusalOf, stepsStarted, PR_MAKERS, prRefsIn, prRefsInLines, branchesIn, unionRefs, byteLength, skillSteps, withSkillRunbook, TEMPLATES_KEY, asTemplates, templatesLine } from './model'
 import { paneSeen, poll } from './readers'
-import { CLOCK_MS, PANE, savedKey, dropSavedPane, keepSavedPane, TICK_MS, TITLE, afterToolCall, agentUpdated, addJob, applyWakeup, jobsAtTurnEnd, stopJob, atTurnEnd, noteSteps, noteTurnEnd, noteTurnStart, settle, heldReasons, noteEvent, tick, tickIfTimer } from './store'
+import { CLOCK_MS, PANE, savedKey, dropSavedPane, keepSavedPane, TICK_MS, TITLE, afterToolCall, agentUpdated, startFresh, addJob, applyWakeup, jobsAtTurnEnd, stopJob, atTurnEnd, noteSteps, noteTurnEnd, noteTurnStart, settle, heldReasons, noteEvent, tick, tickIfTimer } from './store'
 import { renderPane } from './view'
 import { applyNotifications } from './watches'
 import { mergePanels } from './panels'
 import { UPDATE_SCHEMA } from './update-schema'
 import { registerMetrics } from './metrics'
-import { registerOnboarding } from './onboarding'
+import { registerOnboarding, showOnboarding } from './onboarding'
 import { registerUpdate } from './update'
 import { registerDoc } from './doc'
 import { registerMarker } from './marker'
@@ -18,8 +18,10 @@ import { registerQuiet } from './quiet'
 import { endStamp, recordStamp } from './stamp'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
-// True once the person closed the progress pane (surface.ts openPaneAuto); /mission-status clears it.
+// True once the person closed the progress pane (surface.ts openPaneAuto); their start clears it.
 const closedByPerson = atom({ plugin: 'mission-status', key: 'closedByPerson' } as const, false)
+// The pane's state. It is there only once the person started Mission status in this session, so it is also the one
+// "started" fact: while it is null, nothing here opens the pane, speaks to the agent or reads git and GitHub.
 const summary = atom({ plugin: 'mission-status', key: 'summary' } as const, null as Summary, { shape: 'summary' })
 const tasks = atom({ plugin: 'mission-status', key: 'tasks' } as const, [] as Task[])
 // Wakeups the session scheduled: the Watching strip shows each until it is due.
@@ -50,6 +52,8 @@ let scanAt = 0
 let scanBusy = false
 const scanCreates = new Set<string>()
 const scanBranches = new Set<string>()
+// The task list as the transcript's own plan calls leave it.
+let scanPlan: Task[] = []
 // The transcript the scan position and the calls seen belong to; another path starts the scan again.
 let scanPath: string | null = null
 const SCAN_PART = 4 * 1024 * 1024
@@ -72,6 +76,7 @@ async function scanTranscript($: EngineInterface): Promise<void> {
       scanAt = 0
       scanCreates.clear()
       scanBranches.clear()
+      scanPlan = []
     }
     const size = (await $.fs.stat(path)).size
     if (size < scanAt) scanAt = 0
@@ -89,7 +94,9 @@ async function scanTranscript($: EngineInterface): Promise<void> {
       }
       const whole = text.slice(0, end + 1)
       scanAt += byteLength(whole)
-      for (const ref of prRefsInLines(whole.split('\n'), scanCreates, scanBranches)) if (!found.includes(ref)) found.push(ref)
+      const lines = whole.split('\n')
+      scanPlan = plansInLines(lines, scanPlan)
+      for (const ref of prRefsInLines(lines, scanCreates, scanBranches)) if (!found.includes(ref)) found.push(ref)
     }
     await addBranches($, scanBranches)
     if (found.length > 0) {
@@ -105,8 +112,8 @@ async function scanTranscript($: EngineInterface): Promise<void> {
 }
 
 // The pane's state lives in $.state, which the app holds in memory: an app quit loses it. So each write also goes to
-// $.store under the session's transcript file name, and a session that starts with no state (an app restart, a
-// resume) takes it back from there (store.ts saves it, from settle).
+// $.store under the session's transcript file name, and the person's start in a session with no state (after an app
+// restart, a resume) takes it back from there (store.ts saves it, from settle).
 export async function restorePane($: EngineInterface): Promise<boolean> {
   if ((await read($, summary)) !== null) return false
   const key = await savedKey($)
@@ -117,7 +124,15 @@ export async function restorePane($: EngineInterface): Promise<boolean> {
   // Before the summary, so no save of the restored state goes without them.
   if (Array.isArray(kept?.panels)) await update($, panels, now => (now.length === 0 ? (kept?.panels as Panel[]) : now))
   await update($, summary, now => (now === null ? back : now))
-  if (Array.isArray(kept?.tasks)) await update($, tasks, now => (now.length === 0 ? (kept?.tasks ?? []) : now))
+  // The current task list wins; a step the saved pane knows keeps its stage, and its times while its status is the same.
+  const was = Array.isArray(kept?.tasks) ? kept.tasks : []
+  await update($, tasks, now => {
+    if (now.length === 0) return was
+    return now.map(t => {
+      const k = was.find(x => x.name === t.name)
+      return k === undefined ? { ...t, phase: Math.min(back.phase, Math.max(0, back.phases.length - 1)) } : k.status === t.status ? k : { ...t, phase: k.phase }
+    })
+  })
   // The PRs tab keeps the pull requests the session made before the restart.
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
   const refs = strings(kept?.prRefs)
@@ -144,8 +159,8 @@ async function trackJob($: EngineInterface, e: { tool: unknown; agentId?: string
   } catch {}
 }
 
-// The pane's clocks, its reads and the restore: only for a session a person sees.
-async function startPane($: EngineInterface): Promise<void> {
+// The pane's clocks and its reads: only in a session the person started.
+async function startPane($: EngineInterface, force = false): Promise<void> {
   for (const handle of cancels) handle.cancel()
   cancels = [
     $.clock.every(CLOCK_MS, () => void tickIfTimer($)),
@@ -157,14 +172,63 @@ async function startPane($: EngineInterface): Promise<void> {
   ]
   // The PRs tab: every pull request this session made, from its transcript, read from the start and then as it grows.
   void scanTranscript($)
-  void poll($)
-  // An app restart or a resume starts with no state: take back the last saved one.
-  await restorePane($).catch(() => false)
-  if ((await read($, summary)) !== null) {
-    await paneSeen($).catch(() => undefined)
-    void openPaneAuto($, { id: PANE, title: TITLE })
-  }
+  void poll($, force)
 }
+
+// A plugin reload, or a surface that attaches, in a session the person started: the pane goes on.
+async function resumePane($: EngineInterface): Promise<void> {
+  if ((await read($, summary)) === null) return
+  await startPane($)
+  await paneSeen($).catch(() => undefined)
+  void openPaneAuto($, { id: PANE, title: TITLE })
+}
+
+// The standing rule with the person's own templates.
+async function ruleText($: EngineInterface): Promise<string> {
+  return RULE + templatesLine(asTemplates(await $.store.get(TEMPLATES_KEY).catch(() => undefined)))
+}
+
+// The person starts Mission status, by /mission-status or by the typed words: the one way pane state comes to be. The
+// first start of a session takes back its saved pane, or builds the state from the task list; a later one only opens
+// the pane. isOpen: the app shows the pane. tell: what the agent reads on a first start, else null.
+async function startByPerson($: EngineInterface): Promise<{ isOpen: boolean; tell: string | null }> {
+  await update($, closedByPerson, () => false).catch(() => undefined)
+  let isOpen = false
+  // No surface attached, so it counts as headless: the person is there only when the app shows the pane.
+  if (await read($, headless)) {
+    isOpen = await askOpen($, { id: PANE, title: TITLE })
+    if (!isOpen) return { isOpen, tell: null }
+    await update($, headless, () => false)
+  }
+  const isFirst = (await read($, summary)) === null
+  if (isFirst) {
+    // After an app restart the record of the session's plan calls is empty: the transcript has them.
+    if ((await read($, tasks)).length === 0) {
+      await scanTranscript($)
+      const found = scanPlan
+      await update($, tasks, now => (now.length === 0 ? found : now))
+    }
+    if (!(await restorePane($).catch(() => false))) {
+      const built = autoSummary(await read($, tasks), Date.now())
+      await update($, summary, now => now ?? built.summary)
+      await update($, tasks, () => built.steps)
+    }
+    await startFresh($)
+    await $.tool.register(UPDATE_SCHEMA)
+    await settle($)
+  }
+  if (!isOpen) isOpen = await askOpen($, { id: PANE, title: TITLE })
+  if (isOpen) await paneSeen($).catch(() => undefined)
+  if (cancels.length === 0) await startPane($, isFirst)
+  else void poll($, isFirst)
+  if (!isFirst) return { isOpen, tell: null }
+  await showOnboarding($)
+  return { isOpen, tell: `${await ruleText($)}\n${START_TEXT}` }
+}
+const NOT_OPEN = 'The Mission status pane did not open: the app did not show it. The pane opens only in the Claude desktop app.'
+
+// Where a message the person typed comes from (PromptOrigin): the prompt, the bridge, or the app as an SDK host.
+const PERSON = ['composer', 'bridge', 'sdk', 'unclassified']
 
 export const register: Register = on => {
   // Each wave-1 part keeps its hooks in its own file.
@@ -181,20 +245,20 @@ export const register: Register = on => {
     await update($, turnOpen, () => false).catch(() => undefined)
     await update($, background, () => false).catch(() => undefined)
     await update($, waiting, () => false).catch(() => undefined)
-    await $.tool.register(UPDATE_SCHEMA)
-    await $.command.register({ name: 'mission-status', description: 'Open the Mission status pane' })
+    await $.command.register({ name: 'mission-status', description: 'Start Mission status and open its pane' })
     for (const handle of cancels) handle.cancel()
     cancels = []
-    // A headless start (the field metrics.tsx sets the headless flag from) gets no clocks, reads or restore; the desktop
-    // app starts its sessions headless, and its attach starts them.
-    if ((e as { isInteractive?: boolean }).isInteractive !== false) await startPane($)
+    // The state is already there only after a plugin reload: a new or resumed session waits for the person's start.
+    if ((await read($, summary)) !== null) await $.tool.register(UPDATE_SCHEMA)
+    // The desktop app starts its sessions headless (the field metrics.tsx sets the headless flag from); its attach goes on.
+    if ((e as { isInteractive?: boolean }).isInteractive !== false) await resumePane($)
     return next(e)
   })
 
   // A surface attaches: a person sees the session (metrics.tsx clears the headless flag first). The clocks start once.
   on('session.attach', { clientId: /(?:)/, surface: /(?:)/ }, async ($, e, next) => {
     const out = await next(e)
-    if (cancels.length === 0) await startPane($).catch(() => undefined)
+    if (cancels.length === 0) await resumePane($).catch(() => undefined)
     return out
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
@@ -356,7 +420,7 @@ export const register: Register = on => {
   // After each context compaction the standing rule goes back into the agent's context.
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
-    if (e.source !== 'compact' || (await read($, headless))) return result
+    if (e.source !== 'compact' || (await read($, summary)) === null || (await read($, headless))) return result
     return { ...result, additionalContext: [...(result.additionalContext ?? []), RULE] }
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
@@ -390,38 +454,40 @@ export const register: Register = on => {
     if (!/^\s*<task-notification>/.test(said)) await keepSavedPane($).catch(() => undefined)
     // A task notification that names a job: a hit on a running watch, or its end (C).
     await update($, jobs, list => applyNotifications(list ?? [], said, Date.now())).catch(() => undefined)
-    // A /goal starts the pane with that goal, or sets the goal line of the one that runs.
+    const ev = e as unknown as { text?: unknown; command?: unknown; isMeta?: unknown; origin?: { kind: string }; context?: readonly string[] }
+    // A /goal sets the goal line of the pane that runs.
     try {
-      const ev = e as unknown as { text?: unknown; command?: unknown }
-      const goal = goalOf(String(ev.text ?? ''), typeof ev.command === 'string' ? ev.command : undefined)
-      if (goal !== null && !(await read($, headless))) {
-        const steps = await read($, tasks)
-        let made: Task[] | null = null
-        await update($, summary, stored => {
-          const out = applyGoal(stored, goal, steps ?? [], Date.now())
-          made = out.steps
-          return out.summary
-        })
-        if (made !== null) await update($, tasks, () => made as Task[])
+      const goal = goalOf(said, typeof ev.command === 'string' ? ev.command : undefined)
+      if (goal !== null && (await read($, summary)) !== null && !(await read($, headless))) {
+        await update($, summary, stored => applyGoal(stored, goal, Date.now()))
         await settle($)
         void openPaneAuto($, { id: PANE, title: TITLE })
       }
     } catch {}
-    return next(e)
+    // The person types the start. A headless run stays without Mission status, whatever its prompt says.
+    let tell: string | null = null
+    try {
+      const isTyped = ev.command === undefined && ev.isMeta !== true && PERSON.includes(ev.origin?.kind ?? '') && isTypedStart(said)
+      if (isTyped && !(await read($, headless))) {
+        const started = await startByPerson($)
+        tell = [started.tell, started.isOpen ? null : `${NOT_OPEN} Tell the person.`].filter(x => x !== null).join('\n')
+      }
+    } catch {}
+    return next(tell ? { ...e, context: [...(ev.context ?? []), tell] } : e)
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
   // A standing rule for the model: keep the pane current and look again at its stages.
   on('prompt.compose', async ($, e, next) => {
     const result = await next(e)
-    // A headless session runs as if the pane were not installed: no standing rule.
-    if (await read($, headless)) return result
+    // A headless session, or one the person has not started, runs as if the pane were not installed: no standing rule.
+    if ((await read($, summary)) === null || (await read($, headless))) return result
     return {
       sections: [
         ...result.sections,
         {
           id: 'mission-status:progress',
           scope: 'session' as const,
-          text: RULE + templatesLine(asTemplates(await $.store.get(TEMPLATES_KEY).catch(() => undefined))),
+          text: await ruleText($),
         },
       ],
     }
@@ -434,11 +500,8 @@ export const register: Register = on => {
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
   on('command.run', { command: 'mission-status' }, async $ => {
-    await update($, closedByPerson, () => false).catch(() => undefined)
-    if (!(await askOpen($, { id: PANE, title: TITLE }))) return { text: 'The Mission status pane did not open: the app did not show it. The pane opens only in the Claude desktop app.' }
-    await paneSeen($).catch(() => undefined)
-    void poll($)
-    return { text: 'The Mission status pane is open.' }
+    const { isOpen, tell } = await startByPerson($)
+    return { text: isOpen ? 'The Mission status pane is open.' : NOT_OPEN, ...(tell === null ? {} : { context: [tell] }) }
   })
 
   on('tool.call', { tool: 'mcp__mission-status__update' }, async ($, e) => {
@@ -446,6 +509,8 @@ export const register: Register = on => {
     const at = Date.now()
     // Validation: a state that fails writes nothing, so the pane keeps the last good view; the errors go back to the agent.
     const before = normalize(await read($, summary))
+    // Only the person starts Mission status: the agent's update never creates the state.
+    if (before === null) return { deny: 'Mission status is not started in this session; the person starts it.' }
     const personal = asTemplates(await $.store.get(TEMPLATES_KEY).catch(() => undefined))
     // Panels are in a store of their own: checked here, so a bad one refuses the whole update.
     const panelErrors = args.panels === undefined ? [] : mergePanels(await read($, panels), args.panels).errors
@@ -475,7 +540,7 @@ export const register: Register = on => {
         return merged.panels
       })
     // The stage list changed: each task step keeps its stage by name, else goes to the current stage.
-    if (written !== null && before !== null && before.phases.join('|') !== written.phases.join('|')) {
+    if (written !== null && before.phases.join('|') !== written.phases.join('|')) {
       const names = before.phases
       const now = written
       await update($, tasks, list =>

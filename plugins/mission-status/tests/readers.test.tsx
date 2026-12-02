@@ -98,6 +98,7 @@ async function boot($: any, on: any, w: World, entries: Record<string, unknown> 
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
   await clock.settle()
   return { clock, calls, store }
@@ -156,10 +157,10 @@ test('state: all done shows no done line and no stale line: the folded cards say
   await ui.unmount()
 })
 
-test('state: empty before any update offers the Update button', async $ => {
+test('state: empty before the start names /mission-status and offers no Update button', async $ => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Text', text: /^No progress yet\./ })).toBeTruthy()
-  expect(await ui.find({ key: 'update-empty' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^No progress yet\. Type \/mission-status/ })).toBeTruthy()
+  expect(await ui.find({ key: 'update-empty' })).toBeFalsy()
   await ui.unmount()
 })
 
@@ -202,6 +203,7 @@ test('background cut: with the pane closed, git is not read, and GitHub only for
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
   for (let k = 0; k < 12; k++) await clock.advance(TICK)
   expect(calls.gitStatus).toBe(0)
@@ -294,6 +296,7 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
   extra(on)
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  if (w.headless !== true) await $.command.run({ command: 'mission-status', args: '' } as never)
   await clock.settle()
   const views = (ref: string) => gh.filter(a => a[2] === 'view' && `${a[a.indexOf('-R') + 1]}#${a[3]}` === ref).length
   return { clock, gh, git, views, store }
@@ -486,7 +489,7 @@ test('the pull request list is saved with the pane, and a restore takes it back'
   expect((store.get(slot) as { prRefs?: string[] }).prRefs).toEqual(['acme/app#9'])
 })
 
-test('a session that starts with no state takes back its pull request list', async ($, on) => {
+test('the person\'s start in a session with no state takes back its pull request list', async ($, on) => {
   const slot = 'pane-test-session-0003'
   const saved = { summary: { project: 'Saved work', phases: ['Plan', 'Build'], phase: 1, stage: 'build', items: [] }, tasks: [], prRefs: ['acme/app#9'], prBranches: ['named-b'] }
   const w: World = { prs: { 'acme/app#9': pr('acme/app#9') } }
@@ -947,6 +950,7 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
   extra(on)
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
   await clock.settle()
   return { clock, calls, store, stored }
 }
@@ -996,8 +1000,8 @@ test('F12: two updates with the same version at once: only one is accepted', asy
 const CREATE = (n: number) => `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_P${n}","name":"Bash","input":{"command":"gh pr create --fill"}}]}}`
 const RESULT = (n: number, pr: number) => `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_P${n}","content":"https://github.com/acme/app/pull/${pr}"}]}}`
 const transcript = (on: any, t: { path: string; text: string; reads?: number }) => {
-  on('session.info', () => ((t.reads = (t.reads ?? 0) + 1), { value: { transcriptPath: t.path } }))
-  on('fs.stat', () => ({ value: { kind: 'file', size: t.text.length, mtimeMs: 0, isLink: false } }))
+  on('session.info', () => ({ value: { transcriptPath: t.path } }))
+  on('fs.stat', () => ((t.reads = (t.reads ?? 0) + 1), { value: { kind: 'file', size: t.text.length, mtimeMs: 0, isLink: false } }))
   on('fs.read', (_: unknown, e: { offset?: number; length?: number }) => ({ value: t.text.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? t.text.length)) }))
 }
 
@@ -1194,6 +1198,7 @@ async function boot($: any, on: any, w: World) {
   })
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  if (w.headless !== true) await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.tool.call({
     tool: UPDATE,
     project: 'P',

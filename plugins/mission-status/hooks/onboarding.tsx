@@ -155,13 +155,12 @@ async function finish($: EngineInterface, closePane: boolean): Promise<void> {
   }
 }
 
-async function isDesktop($: EngineInterface, surface: string | null): Promise<boolean> {
-  if (surface === 'desktop') return true
+// The first start of Mission status in a session (register.tsx): the Welcome opens for an account that has not seen it,
+// in the desktop app. The onboarding is a nicety: a failure never holds up the start.
+export async function showOnboarding($: EngineInterface): Promise<void> {
   try {
-    return (await $.session.surfaces()).includes('desktop')
-  } catch {
-    return false
-  }
+    if (!isActive && !(await read($, onboarded)) && (await $.session.surfaces()).includes('desktop')) await begin($)
+  } catch {}
 }
 
 export function registerOnboarding(on: On): void {
@@ -171,24 +170,7 @@ export function registerOnboarding(on: On): void {
     await $.command.register({ name: 'mission-status-welcome', description: 'Show the mission-status welcome again' }).catch(() => undefined)
     // A store that cannot be read leaves the session's own values.
     await hydrate($).catch(() => undefined)
-    // The session starts first, so its surface is attached when the Welcome pane asks to open.
-    const out = await next(e)
-    try {
-      if (!(await read($, onboarded)) && (await isDesktop($, e.surface))) await begin($)
-    } catch {
-      // The onboarding is a nicety: a failure never holds up the session.
-    }
-    return out
-  })
-
-  // The desktop app can attach after the session starts.
-  on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
-    // The attach completes first, so the app lists the new surface when the Welcome pane asks to open.
-    const out = await next(e)
-    try {
-      if (!isActive && !(await read($, onboarded))) await begin($)
-    } catch {}
-    return out
+    return next(e)
   })
 
   on('command.run', { command: 'mission-status-welcome' }, async $ => {
