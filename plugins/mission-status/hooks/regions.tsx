@@ -1,6 +1,7 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren } from 'claude-code'
-import type { Count, HypothesisState, Helper, Item, PrRecord, Runbook, RunbookStep } from '../types'
+import type { Count, HypothesisState, Helper, Item, Panel, PrRecord, Runbook, RunbookStep } from '../types'
+import { type TableLine, NO_VALUE, boardTotal, change, counterChange, figure, measured, percentOf, progressTotal, tableLines, verdictOf } from './panels'
 import { type WatchRow, spark, trendWord } from './watches'
 import { stepsRailSvg, prIconSvg, checkIconSvg, branchIconSvg, commitIconSvg, badgeSvg, exitSvg, flowLineSvg, waitsLineSvg } from './bars'
 import { age, cap } from './model'
@@ -488,6 +489,103 @@ export function watchesTab(r: Region, c: StageState) {
       </Box>
     </Box>
   )
+}
+
+// The Dashboard tab: the panels in a grid, in the order they came. A counter and a status board take half the width, a
+// progress bar and a table all of it. Every figure comes from panels.ts; a color never stands without its mark or word.
+const VERDICT = { better: { color: 'success', mark: ' ✓' }, worse: { color: 'error', mark: ' ✕' } } as const
+const BOARD = {
+  up: { icon: 'passing', color: 'success', word: 'Up' },
+  degraded: { icon: 'running', color: 'warning', word: 'Degraded' },
+  down: { icon: 'failing', color: 'error', word: 'Down' },
+} as const
+const RAIL = 20
+export function dashboardTab(r: Region, panels: readonly Panel[]) {
+  const { Box, B, tabRow } = r
+  return (
+    <Box flexDirection="column" alignItems="stretch" gap={2} paddingBottom={1}>
+      {tabRow}
+      <Box key="panels" width="100%" flexDirection="row" flexWrap="wrap" alignItems="flex-start" gap={1}>
+        {panels.map(p => (
+          <Box key={`panel-${p.id}`} width={p.kind === 'counter' || p.kind === 'board' ? '48%' : '100%'} flexShrink={0} minWidth={0}>
+            {B.Card({ id: `panel-card-${p.id}`, children: panelBody(r, p) })}
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+function panelBody(r: Region, p: Panel): RenderChildren {
+  const { Box, Text, B, svg, hasSvg } = r
+  const key = `panel-${p.id}`
+  const got = measured(p)
+  const cell = (text: string, k: string, width: string, color?: string, strong?: boolean) => (
+    <Box key={k} width={width} flexShrink={0} flexDirection="row" justifyContent="flex-end" minWidth={0}>
+      {B.Caption({ children: text, color, weight: strong === true ? 'semibold' : undefined, wrap: 'wrap' })}
+    </Box>
+  )
+  // One name and its figure, the name growing.
+  const line = (name: string, figures: RenderChildren, k: string, icon?: RenderChildren) => (
+    <Box key={k} width="100%" flexDirection="row" alignItems="center" gap={1} minWidth={0}>
+      {icon}
+      <Box flexGrow={1} flexShrink={1} minWidth={0}><Text size="caption" wrap="wrap">{name}</Text></Box>
+      {figures}
+    </Box>
+  )
+  const rail = (n: number, m: number, name: string, k: string) =>
+    hasSvg && svg(stepsRailSvg(Array.from({ length: RAIL }, (_, j) => (j < Math.floor((percentOf(n, m) / 100) * RAIL) ? ('done' as const) : ('next' as const)))), `${name}: ${percentOf(n, m)}%`, 6, k)
+  const body = (): RenderChildren => {
+    if (p.kind === 'counter') {
+      const moved = counterChange(p)
+      const verdict = verdictOf(p.better, moved)
+      return [
+        <Text key={`${key}-value`} size="heading" weight="semibold">{`${figure(p.value ?? null)}${p.of != null ? ` of ${figure(p.of)}` : ''}`}</Text>,
+        moved !== null && B.Caption({ key: `${key}-change`, color: verdict === null ? undefined : VERDICT[verdict].color, children: `${change(moved)} from ${figure(p.prev ?? null)}${verdict === null ? '' : `, ${verdict}`}` }),
+      ]
+    }
+    if (p.kind === 'progress') {
+      const parts = p.parts ?? []
+      const total = progressTotal(p)
+      const done = (n: number | null, m: number) => (n === null ? `${NO_VALUE} of ${figure(m)}` : `${figure(n)} of ${figure(m)} · ${percentOf(n, m)}%`)
+      return [
+        ...parts.flatMap((x, k) => [line(x.name, B.Caption({ children: done(x.n, x.m) }), `${key}-part-${k}`), rail(x.n ?? 0, x.m, x.name, `${key}-rail-${k}`)]),
+        // One part is its own total.
+        ...(parts.length > 1 ? [line('Total', B.Caption({ weight: 'semibold', children: done(total.n, total.m) }), `${key}-total`), rail(total.n, total.m, 'Total', `${key}-rail-total`)] : []),
+      ]
+    }
+    if (p.kind === 'table') {
+      const columns = p.columns ?? []
+      const derived = p.derived ?? null
+      const { rows, total } = tableLines(p)
+      const width = `${Math.floor(70 / (columns.length + (derived === null ? 0 : 1)))}%`
+      const row = (x: TableLine, k: string, strong?: boolean) => {
+        const verdict = verdictOf(p.better, x.derived)
+        return line(x.name, [
+          ...x.values.map((v, j) => cell(figure(v), `${k}-${j}`, width, undefined, strong)),
+          derived !== null && cell(`${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : VERDICT[verdict].mark}`, `${k}-derived`, width, verdict === null ? undefined : VERDICT[verdict].color, strong),
+        ], k)
+      }
+      return [
+        line('', [...columns, ...(derived === null ? [] : [derived.name])].map((c, j) => cell(c, `${key}-head-${j}`, width, SUBTEXT)), `${key}-head`),
+        ...rows.map((x, k) => row(x, `${key}-row-${k}`)),
+        rows.length > 1 && row(total, `${key}-total`, true),
+      ]
+    }
+    const things = p.things ?? []
+    return [
+      ...things.map((x, k) => {
+        const st = x.state === null ? null : BOARD[x.state]
+        const word = st?.word ?? 'Not measured'
+        return line(x.name, B.Caption({ color: st?.color, children: word }), `${key}-thing-${k}`, <Box key={`${key}-icon-${k}`} flexShrink={0}>{svg(checkIconSvg(st?.icon ?? 'none'), word, 12, `${key}-svg-${k}`, undefined, 12)}</Box>)
+      }),
+      boardTotal(p) !== '' && B.Caption({ key: `${key}-total`, weight: 'semibold', children: boardTotal(p) }),
+    ]
+  }
+  return [
+    <Text key={`${key}-title`} weight="semibold" wrap="wrap">{p.title}</Text>,
+    B.Caption({ key: `${key}-measured`, children: `Measured ${got.n} of ${got.m}` }),
+    <Box key={`${key}-body`} width="100%" flexDirection="column" gap={0} marginTop={1}>{body()}</Box>,
+  ]
 }
 
 export function progressTab(r: Region, c: StageState) {

@@ -1,4 +1,5 @@
 import type { AgentWatch, Helper, Item, Job, Wakeup, WatchShape } from '../types'
+import { PANEL_BYTES } from './panels'
 
 // Watches: background work that waits for something, kept apart from the progress cards. Three shapes:
 // until (ends at its first hit), stream (reports every hit) and trend (tracks a number). Hits reach the pane three
@@ -16,15 +17,18 @@ export const ENDED_KEEP = 8
 //   VALUE: <number> [text]              one reading of a trend
 //   PROGRESS: <text>                    how far it is ("4 of 6 checks")
 //   DONE: <text>                        the watch found what it waited for and ends
-const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE):\s*(.*)$/
+//   PANEL: <JSON object>                one Dashboard panel entry, with the update tool's panels fields
+const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
 
 export const SHAPES: readonly WatchShape[] = ['until', 'stream', 'trend']
 
 // One chunk of a job's output applied to it. Only whole lines count: a chunk that ends mid-line keeps that part for
-// the next read, so the returned `used` is how many characters of `text` were read.
-export function applyOutput(job: Job, text: string, at: number): { job: Job; used: number } {
+// the next read, so the returned `used` is how many characters of `text` were read. panels: the panel entries it printed,
+// in order, not yet checked (panels.ts mergePanels checks them); a line that is not JSON is skipped.
+export function applyOutput(job: Job, text: string, at: number): { job: Job; used: number; panels: unknown[] } {
   const end = text.lastIndexOf('\n')
-  if (end < 0) return { job, used: 0 }
+  const panels: unknown[] = []
+  if (end < 0) return { job, used: 0, panels }
   let j: Job = { ...job, values: [...(job.values ?? [])] }
   for (const raw of text.slice(0, end).split('\n')) {
     const m = LINE.exec(raw)
@@ -46,9 +50,14 @@ export function applyOutput(job: Job, text: string, at: number): { job: Job; use
       j.progress = rest.slice(0, 120)
     } else if (kind === 'DONE') {
       j = { ...hit(j, rest, at), endedAt: at, outcome: 'hit' }
+    } else if (kind === 'PANEL') {
+      j.feeds = true
+      try {
+        if (rest.length <= PANEL_BYTES) panels.push(JSON.parse(rest))
+      } catch {}
     }
   }
-  return { job: j, used: end + 1 }
+  return { job: j, used: end + 1, panels }
 }
 
 function hit(j: Job, text: string, at: number): Job {
@@ -124,16 +133,16 @@ export function jobName(raw: string, kind?: string | null): string {
 // ---- Which jobs are watches ----
 // A background job is a watch only when it waits for something: a Monitor, a job that printed the WATCH/HIT/VALUE/
 // PROGRESS protocol, a job the agent named in its update, or a shell whose command waits (a sleep or until loop, a
-// --watch flag, gh run watch, tail -f). A shell that only does work (a build, a test run, a script) is not a watch.
+// --watch flag, gh run watch, tail -f). A shell that only does work (a build, a test run, a script) is not a watch, and
+// nor is a job that prints only PANEL: lines, whatever its command: it feeds the Dashboard.
 const WAITS = /\b(until|while)\b[\s\S]*\bdo\b|\bsleep\s+\d|--watch\b|\bgh\s+run\s+watch\b|\btail\s+-[A-Za-z]*[fF]|(^|[;&|]\s*)watch(\s|$)/
 export const isWatchJob = (j: Job, named: boolean): boolean =>
   named ||
-  j.kind === 'monitor' ||
   j.shape != null ||
   (j.hits ?? 0) > 0 ||
   (j.values ?? []).length > 0 ||
   (j.progress ?? '') !== '' ||
-  WAITS.test(j.command ?? '')
+  (j.feeds !== true && (j.kind === 'monitor' || WAITS.test(j.command ?? '')))
 
 // ---- What the strip draws ----
 export type WatchRow = {
