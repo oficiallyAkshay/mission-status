@@ -10,9 +10,16 @@ const closedAtom = atom({ plugin: 'mission-status', key: 'closedByPerson' } as c
 export async function openPane($: EngineInterface, opts: Parameters<EngineInterface['ui']['open']>[0]): Promise<boolean> {
   const surfaces = await $.session.surfaces().catch(() => [] as readonly string[])
   if (surfaces.length === 0) return false
+  return askOpen($, opts)
+}
+
+// Asks the app to open a pane whatever the surface list says: the person's own /mission-status uses it, since the app
+// can show a session while that list is empty. True only when the app draws the pane now: an open it does not draw
+// resolves with isPlaced false, and a refusal rejects; both are false here, never thrown.
+export function askOpen($: EngineInterface, opts: Parameters<EngineInterface['ui']['open']>[0]): Promise<boolean> {
   return $.ui
     .open(opts)
-    .then(() => true)
+    .then(opened => opened.isPlaced)
     .catch(() => false)
 }
 
