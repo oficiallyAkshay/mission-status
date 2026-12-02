@@ -11,7 +11,7 @@ In a Claude Code session in the Claude desktop app:
 /plugin install mission-status@mission-status
 ```
 
-The pane opens by itself once a session does real work, and `/mission-status` opens it at any time. To remove it:
+The person starts it, with `/mission-status` or a message that says "start mission status" on a line of its own; until then it adds nothing to the session. To remove it:
 
 ```
 /plugin uninstall mission-status@mission-status
@@ -21,7 +21,7 @@ The pane opens by itself once a session does real work, and `/mission-status` op
 
 | Command | What it does |
 |---|---|
-| `/mission-status` | Opens the pane |
+| `/mission-status` | Starts Mission status in the session and opens the pane; typed again, opens the pane |
 | `/mission-status-welcome` | Shows the onboarding again |
 | `/pane-metrics on` or `off` | Turns the anonymous usage counts on or off |
 
@@ -44,7 +44,7 @@ The pane ships ten templates. The agent picks one, or writes its own stages when
 
 ## Updates and cost
 
-The plugin checks this repository's latest release at start and every six hours, and installs a newer one between turns. A copy installed from a folder never updates itself. Most of the pane is read by code and costs no tokens: the task list, helpers, git and timers. The agent is asked for its first state once, and updates at each stage change. Between updates, the step marker asks Haiku through the session's own model 5 s after the last tool call and at each turn end, which uses a small share of the plan's tokens. A pull request's title and description also go to Haiku through the session's own model, to write its one-line card summary; nothing is sent for it where nonessential traffic is off or in a headless session. Where nonessential traffic is off, the marker is off, and a reminder when the state is stale, a two-minute check and the hold of a turn end ask the agent to call the update tool instead. A headless session gets no marker, no reminder, no two-minute check and no turn-end hold.
+The plugin checks this repository's latest release at start and every six hours, and installs a newer one between turns. A copy installed from a folder never updates itself. Most of the pane is read by code and costs no tokens: the task list, helpers, git and timers. Once the person starts it, the agent is asked for its first state, and updates at each stage change. Between updates, the step marker asks Haiku through the session's own model 5 s after the last tool call and at each turn end, which uses a small share of the plan's tokens. A pull request's title and description also go to Haiku through the session's own model, to write its one-line card summary; nothing is sent for it where nonessential traffic is off, in a headless session or before the start. Where nonessential traffic is off, the marker is off, and a reminder when the state is stale, a two-minute check and the hold of a turn end ask the agent to call the update tool instead. A headless session, or one the person has not started, gets no marker, no reminder, no two-minute check and no turn-end hold.
 
 ## Workflows
 

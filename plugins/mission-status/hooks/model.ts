@@ -130,6 +130,23 @@ export function prRefsInLines(lines: string[], makers: Set<string>, branches: Se
   return out
 }
 
+// The task list after some transcript lines: each main-loop plan call in them, applied in order.
+export function plansInLines(lines: string[], list: Task[]): Task[] {
+  let out = list
+  for (const line of lines) {
+    if (!line.includes('"tool_use"') || !line.includes('"mcp__ccd_turn__update_plan"')) continue
+    try {
+      const row = JSON.parse(line) as { isSidechain?: unknown; message?: { content?: unknown } }
+      if (row.isSidechain === true || !Array.isArray(row.message?.content)) continue
+      for (const c of row.message.content as { type?: unknown; name?: unknown; input?: Record<string, unknown> }[])
+        if (c?.type === 'tool_use' && c.name === 'mcp__ccd_turn__update_plan') out = applyPlan(out, c.input ?? {}, 0)
+    } catch {
+      // A line that does not parse names no plan.
+    }
+  }
+  return out
+}
+
 // The commands whose output names the pull requests they made: gh pr create, and a Marga job (marga run, wait or
 // collect), which may open one in another repository. The live catch and the transcript scan use the same matcher.
 export const PR_MAKERS = /\b(?:gh\s+pr\s+create|marga\s+(?:run|wait|collect))\b/
@@ -446,7 +463,6 @@ export function asLink(raw: unknown): CardLink | undefined {
 // The size cap of one agent update and of the stored state.
 export const CAP_BYTES = 32 * 1024
 // The freshness triggers (product plan, "How the state stays current").
-export const AUTO_OPEN_CALLS = 5 // the pane opens by itself at the 5th tool call with no agent state
 export const REMIND_MS = 10 * 60_000 // 10 minutes of tool calls with no agent update
 export const STALE_STEPS = 3 // or 3 task-list steps started with no agent update
 export const IGNORED_AFTER = 3 // a reminder is ignored when 3 tool calls pass, or the turn ends, with no update
@@ -511,15 +527,22 @@ export function mergeWatches(old: AgentWatch[], sent: unknown[], at: number): Ag
   return out.slice(-12)
 }
 
-// The one-line reminder the pane adds to the agent's next step.
 // The check every 2 minutes: the items the pane still shows in progress, asked about by name.
 export const CHECK_MS = 2 * 60_000
 export function checkLine(names: string[]): string {
   return `Mission status pane check: are these still in progress: ${names.join('; ')}? If any finished or changed, send a patch with mcp__mission-status__update now.`
 }
 export const REMINDER = 'Mission status pane: the state is stale. Send the current state with mcp__mission-status__update now.'
-export const FIRST_REMINDER =
-  'Mission status pane: it opened by itself from the task list and waits for you. Send the first state with mcp__mission-status__update now.'
+// The line the agent gets, with the standing rule, when the person starts Mission status. The update tool is callable
+// from the next prompt on.
+export const START_TEXT =
+  'Mission status pane: the person started it, and it shows the task list. Send the current state with mcp__mission-status__update as soon as you have that tool.'
+
+// The person's typed start: a message with a line that holds only these words, with or without an end mark.
+export function isTypedStart(text: string): boolean {
+  return text.split('\n').some(line => /^start mission[ -]status[.!?]?$/i.test(line.trim().replace(/\s+/g, ' ')))
+}
+
 // The end of a turn that did work but sent the pane nothing: one short request, so the pane moves every turn.
 export const TURN_TEXT =
   'Mission status pane: this turn did work but sent no update. Before you end the turn, send what changed (stage, items, gates) with mcp__mission-status__update.'
@@ -644,7 +667,8 @@ export function checkUpdate(args: Record<string, unknown>, old: Summary, agentVe
   const errors: string[] = []
   const size = bytesOf(args)
   if (size > CAP_BYTES) return [`the update is ${Math.ceil(size / 1024)} KB; the cap is 32 KB`]
-  if (old === null) {
+  // The state the start built is not the agent's: its first one still names the work.
+  if (old === null || old.waitingForAgent === true) {
     if (!isText(args.project)) errors.push('the first state needs project')
     if (!isNum(args.phase)) errors.push('the first state needs phase')
   }
@@ -846,19 +870,19 @@ export function applyPatch(items: Item[], patch: unknown[]): Item[] {
   return next
 }
 
-// The state the pane builds by itself when the agent sends none by the 5th tool call: a Custom type whose stages
+// The state the pane builds when the person starts Mission status: a Custom type whose stages
 // are the task-list steps (2 to 8 of them), or one Work stage. waitingForAgent marks it "Waiting for the agent" (the view
 // renders the words).
 // The project name of a pane the agent has not named yet; metrics never count it.
 export const AUTO_PROJECT = 'This session'
-export function autoSummary(steps: Task[], at: number, project = AUTO_PROJECT): { summary: NonNullable<Summary>; steps: Task[] } {
+export function autoSummary(steps: Task[], at: number): { summary: NonNullable<Summary>; steps: Task[] } {
   const byStep = steps.length >= 2 && steps.length <= 8
   const phases = byStep ? steps.map(x => cap(clip(x.name, 40))) : ['Work']
   const current = byStep ? Math.max(0, steps.findIndex(x => x.status !== 'done')) : 0
   const phase = byStep && steps.every(x => x.status === 'done') ? phases.length : current
   return {
     summary: {
-      project,
+      project: AUTO_PROJECT,
       ticket: null,
       links: [],
       goalLine: null,
@@ -892,14 +916,10 @@ export function goalOf(text: string, command?: string): string | null {
   return goal === '' || /^clear$/i.test(goal) ? null : clip(goal, 300)
 }
 
-// A /goal starts the pane with that goal, or sets the goal line of the pane that runs; stages and items stay.
-export function applyGoal(stored: Summary, goal: string, steps: Task[], at: number): { summary: NonNullable<Summary>; steps: Task[] | null } {
+// A /goal sets the goal line of the pane that runs; stages and items stay. With no pane it does nothing.
+export function applyGoal(stored: Summary, goal: string, at: number): Summary {
   const old = normalize(stored)
-  if (old === null) {
-    const built = autoSummary(steps, at, cap(clip(goal, 60)))
-    return { summary: { ...built.summary, goalLine: goal }, steps: built.steps }
-  }
-  return { summary: { ...old, goalLine: goal, at, version: (old.version ?? 0) + 1 } as NonNullable<Summary>, steps: null }
+  return old === null ? stored : ({ ...old, goalLine: goal, at, version: (old.version ?? 0) + 1 } as Summary)
 }
 
 // How many steps a task-list call started: steps that are now in progress and were not before.
@@ -912,8 +932,10 @@ export function applyUpdate(old: Summary, args: Record<string, unknown>, at: num
   const seen = old?.agentVersion ?? 0
   const custom = (Array.isArray(args.phases) ? args.phases : []).map(str).filter((x): x is string => x !== null).map(cap)
   const picked = typeof args.template === 'string' ? (TEMPLATES[args.template] ?? personal[args.template]) : undefined
-  const phases = custom.length >= 2 && custom.length <= 8 ? custom : (picked ?? old?.phases ?? TEMPLATES.feature)
-  const template = custom.length >= 2 ? null : typeof args.template === 'string' && picked !== undefined ? args.template : (old?.template ?? null)
+  // The one Work stage of a start with no task list is a placeholder: the agent's first state replaces it.
+  const from = old?.waitingForAgent === true && old.phases.length === 1 ? null : old
+  const phases = custom.length >= 2 && custom.length <= 8 ? custom : (picked ?? from?.phases ?? TEMPLATES.feature)
+  const template = custom.length >= 2 ? null : typeof args.template === 'string' && picked !== undefined ? args.template : (from?.template ?? null)
   const active = (Array.isArray(args.active) ? args.active : old?.active ?? [])
     .map(num)
     .filter((k): k is number => k !== undefined && k >= 0 && k < phases.length)
