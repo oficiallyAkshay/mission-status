@@ -7,6 +7,7 @@ import { findRef, workOrder } from './model'
 import { deriveNow, FRESH0 } from './store'
 import { type StageStatus, type Timing, itemKey, stageKey, timeOf } from './machine'
 import { openDoc } from './doc'
+import { stampText } from './stamp'
 import { watchRows } from './watches'
 import { blocks, durationOf, SPACE, SUBTEXT, ACCENT_TEXT } from './blocks'
 import { type Need, type Region, type StageState, agoOf, dashboardTab, isMine, isWebUrl, header, needsLine, prsTab, progressTab, runbookTab, watchesTab } from './regions'
@@ -91,6 +92,8 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
       void $.prompt
         .submit({ text: 'Update the progress pane: look again at the stages and the work, then send the whole state.' })
         .catch(() => undefined)
+    // Only a development copy has a stamp: a release draws nothing here.
+    const stamp = await stampText($).catch(() => null)
     if (s === null)
       return (
         <Box flexDirection="column" gap={1}>
@@ -100,6 +103,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
             <Text color={SUBTEXT} wrap="wrap">No progress yet. The agent sends the first state at its first step of real work.</Text>
           )}
           <Button key="update-empty" label="Update" variant="primary" onPress={askUpdate} />
+          {stamp !== null && <Text size="caption" color={SUBTEXT}>{stamp}</Text>}
         </Box>
       )
     const upd = await safe(read($, updateState), null)
@@ -379,7 +383,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
       ...runbooks.flatMap(r => r.steps.flatMap((x, k) => (isMine(x) ? [{ key: `need-${r.id}-${k}`, name: x.name, onPress: pick(r.id) }] : []))),
     ]
     // Every tab opens with the header, the Needs you line when something waits, then the tab strip.
-    const head = header($, { Box, Text, Link, Button, B, svg, hasSvg: Svg !== undefined, linkRow, tabRow: null }, { s, turnOpen: facts.turnOpen, waiting: facts.waiting, staleFrom: Math.max(s.at, ((await safe(read($, freshAtom), FRESH0)) ?? FRESH0).turnStartAt ?? 0), t, seen, clock, upd, auto, isDone, readFailed, askUpdate })
+    const head = header($, { Box, Text, Link, Button, B, svg, hasSvg: Svg !== undefined, linkRow, tabRow: null }, { s, turnOpen: facts.turnOpen, waiting: facts.waiting, staleFrom: Math.max(s.at, ((await safe(read($, freshAtom), FRESH0)) ?? FRESH0).turnStartAt ?? 0), t, seen, clock, upd, auto, isDone, readFailed, stamp, askUpdate })
     const region: Region = {
       Box, Text, Link, Button, B, svg, hasSvg: Svg !== undefined, linkRow,
       tabRow: (

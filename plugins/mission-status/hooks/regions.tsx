@@ -61,13 +61,15 @@ export type HeaderState = {
   auto: boolean | null
   isDone: boolean
   readFailed: boolean
+  // The build stamp of a development copy (stamp.ts); null in a release.
+  stamp: string | null
   askUpdate: () => void
 }
 
 // The header: the title; the goal below.
 export function header($: EngineInterface, r: Region, h0: HeaderState) {
   const { Box, Text, Link, Button } = r
-  const { s, turnOpen, waiting, staleFrom, t, seen, clock, upd, auto, isDone, readFailed, askUpdate } = h0
+  const { s, turnOpen, waiting, staleFrom, t, seen, clock, upd, auto, isDone, readFailed, stamp, askUpdate } = h0
   return (
     <Box flexDirection="column" gap={1}>
       <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={2}>
@@ -122,6 +124,7 @@ export function header($: EngineInterface, r: Region, h0: HeaderState) {
         </Box>
       )}
       {readFailed && <Text color="error" wrap="wrap">The pane could not read part of its stored state. It shows the last good view.</Text>}
+      {stamp !== null && <Text size="caption" color={SUBTEXT}>{stamp}</Text>}
     </Box>
   )
 }

@@ -610,6 +610,84 @@ test('a second session start leaves one 6 h check timer, not two', { timeoutMs: 
 })
 }
 
+// ---- the build stamp of a development copy
+{
+const SHA = '0123456789abcdef0123456789abcdef01234567'
+const PANE = {
+  plugin: 'mission-status',
+  component: 'Pane',
+  requestId: 'progress',
+  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+
+// Loads the plugin once, as a reload does, and keeps each file it writes; the manifest is the copy's own.
+// commit null: the code's own stamp, which is empty in the repository.
+const load = async ($: any, on: any, commit: string | null) => {
+  if (commit !== null) on('state.get', { plugin: 'mission-status', key: 'testCommit' }, () => ({ value: { value: commit, version: 1 } }))
+  const files = new Map<string, string>()
+  const read: string[] = []
+  mock.clock(on, { now: 1_000_000 })
+  mock.env(on, { HOME: '/home/u' })
+  mock.store(on)
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'x' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  on('agent.list', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    if (!e.path.endsWith('/.claude-plugin/plugin.json')) return { deny: 'ENOENT' }
+    read.push(e.path)
+    return { value: JSON.stringify({ version: '9.8.7' }) }
+  })
+  on('fs.write', (_: unknown, e: { path: string; text: string }) => (files.set(e.path, e.text), { value: undefined }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('session.end', (_: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  // The folder that holds the plugin folder: the dev-mods session folder of a development copy.
+  const folder = read[0]?.split('/').at(-4) ?? ''
+  return { files, record: `/home/u/.claude/mission-status/loaded-${folder}.json` }
+}
+const stampOf = async (ui: any) => (await ui.find({ type: 'Text', text: /^Dev build/ }))?.text
+const records = (files: Map<string, string>) => [...files.keys()].filter(p => p.includes('/loaded-'))
+const first = ($: any) => $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build'] } as never)
+const text = async (ui: any, re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text
+
+test('a stamped copy shows its version and commit in the pane and writes its record at load', async ($, on) => {
+  const { files, record } = await load($, on, SHA)
+  expect(records(files)).toEqual([record])
+  expect(JSON.parse(files.get(record) ?? '')).toEqual({ version: '9.8.7', commit: SHA })
+  // Both views carry it: the pane with no state yet, and the pane with one.
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await stampOf(ui)).toBe('Dev build 9.8.7 · 0123456')
+  await ui.unmount()
+  await first($)
+  const full = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await text(full, /^P$/)).toBe('P')
+  expect(await stampOf(full)).toBe('Dev build 9.8.7 · 0123456')
+  await full.unmount()
+  // /clear keeps the loaded code; the end of the session ends what its record claims.
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  expect(JSON.parse(files.get(record) ?? '').commit).toBe(SHA)
+  await $.session.end({ reason: 'other', sessionId: 's1' } as never)
+  expect(files.get(record)).toBe('{}\n')
+})
+
+test('an unstamped copy shows no stamp and writes no record', async ($, on) => {
+  const { files } = await load($, on, null)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await stampOf(ui)).toBeUndefined()
+  await ui.unmount()
+  await first($)
+  const full = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await text(full, /^P$/)).toBe('P')
+  expect(await stampOf(full)).toBeUndefined()
+  await full.unmount()
+  await $.session.end({ reason: 'other', sessionId: 's1' } as never)
+  expect(records(files)).toEqual([])
+})
+}
+
 // ---- headless session
 {
 test('a headless session gets no rule, no reminder, no model call and no metrics', async ($, on) => {
