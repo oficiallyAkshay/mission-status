@@ -204,14 +204,51 @@ export async function savePane($: EngineInterface): Promise<void> {
   lastSaved = seen
 }
 
+// The saved panes of the sessions the app holds as archived, however each was archived. The desktop app (Mac) keeps one
+// file per session, two folders down, with its transcript's base name (cliSessionId) and isArchived; that form is known
+// from user reports only. A pane counts only when a file says true and none says anything else. A folder or file that
+// cannot be read throws, so the caller deletes nothing: it could be the one that says not archived.
+async function archivedInApp($: EngineInterface): Promise<Set<string>> {
+  const root = `${await $.env.get('HOME')}/Library/Application Support/Claude/claude-code-sessions`
+  const gone = new Set<string>()
+  const kept = new Set<string>()
+  for (const a of await $.fs.list(root)) {
+    if (a.kind === 'file') continue
+    for (const b of await $.fs.list(`${root}/${a.name}`)) {
+      if (b.kind === 'file') continue
+      const dir = `${root}/${a.name}/${b.name}`
+      for (const f of await $.fs.list(dir)) {
+        if (!/^local_.*\.json$/.test(f.name)) continue
+        const { cliSessionId, isArchived } = JSON.parse(await $.fs.read(`${dir}/${f.name}`)) as { cliSessionId?: unknown; isArchived?: unknown }
+        if (typeof cliSessionId === 'string') (isArchived === true ? gone : kept).add(`pane-${cliSessionId}`)
+      }
+    }
+  }
+  for (const k of kept) gone.delete(k)
+  return gone
+}
+// The sweep of those panes runs once per module load, at the first save that finds another pane.
+let hasSwept = false
+
 // The stored pane- keys, each value with its save time, are the one record of what is saved: sessions save with no
 // lock, so each save reads every pane and brings them back within both limits, the oldest first.
 async function makeRoom($: EngineInterface, key: string, size: number): Promise<void> {
   const keys = await $.store.keys().catch(() => [] as string[])
   if (keys.includes(OLD_INDEX)) await $.store.delete(OLD_INDEX).catch(() => undefined)
+  const swept = new Set<string>()
+  const panes = keys.filter(k => k.startsWith('pane-') && k !== key)
+  if (!hasSwept && panes.length > 0) {
+    hasSwept = true
+    const gone = await archivedInApp($).catch(() => new Set<string>())
+    for (const k of panes) {
+      if (!gone.has(k)) continue
+      swept.add(k)
+      await $.store.delete(k).catch(() => undefined)
+    }
+  }
   const others: { key: string; at: number; size: number }[] = []
-  for (const k of keys) {
-    if (!k.startsWith('pane-') || k === key) continue
+  for (const k of panes) {
+    if (swept.has(k)) continue
     const v = (await $.store.get(k).catch(() => undefined)) as { at?: unknown } | undefined
     others.push({ key: k, at: typeof v?.at === 'number' ? v.at : 0, size: JSON.stringify(v ?? null).length })
   }
@@ -234,10 +271,14 @@ export async function dropSavedPane($: EngineInterface): Promise<void> {
   if (key !== null) await $.store.delete(key).catch(() => undefined)
 }
 
-// The archive failed, or the person wrote again (a message restores an archived session): the pane is saved again.
+// The archive failed, or the person wrote again (a message restores an archived session): the pane is saved again, also
+// when another session swept it.
 export async function keepSavedPane($: EngineInterface): Promise<void> {
-  if (!(await read($, archived).catch(() => false))) return
-  await update($, archived, () => false)
+  if (await read($, archived).catch(() => false)) await update($, archived, () => false)
+  else {
+    const key = await savedKey($)
+    if (key === null || (await $.store.get(key).catch(() => null)) !== undefined) return
+  }
   lastSaved = ''
   await savePane($).catch(() => undefined)
 }
