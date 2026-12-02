@@ -63,8 +63,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # A pull request that changes the plugin must raise its version: every
-      # merged plugin change is a release. Other events have nothing to compare.
+      # A pull request that changes the plugin outside its tests must raise its
+      # version: it is a release. Other events have nothing to compare.
       # It runs even when an earlier step failed, so its result always shows.
       - name: the plugin version moves with the plugin
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}

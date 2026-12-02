@@ -42,8 +42,8 @@ const STUB_NONE = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="2"
 // The clock time a step was done, in the machine's own local time, with no zone name: 9:05 PM.
 export function timeOfDay(at: number): string {
   const d = new Date(at)
-  const h = d.getHours()
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+  const hours = d.getHours()
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${String(d.getMinutes()).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`
 }
 
 // A Claude artifact's address.

@@ -120,7 +120,7 @@ export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Su
   const steps = (await read($, tasks)) ?? []
   const l = await read($, live)
   const m = await read($, marks).catch(() => null)
-  const helpers = (l?.helpers ?? []).filter(h => h.status === 'running')
+  const helpers = (l?.helpers ?? []).filter(x => x.status === 'running')
   const base: Facts = {
     // A turn runs, or background work it started still runs: the work is live either way.
     turnOpen: (await read($, turnOpen)) === true || (await read($, background).catch(() => false)) === true,
@@ -139,9 +139,9 @@ export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Su
   const items = [...cards, ...failedRuns]
   // Each running helper that names one step, by the helper's id.
   const hosts = new Map<string, Item>()
-  for (const h of helpers) {
-    const x = hostOf(cards, h.description)
-    if (x !== null) hosts.set(h.id, x)
+  for (const helper of helpers) {
+    const x = hostOf(cards, helper.description)
+    if (x !== null) hosts.set(helper.id, x)
   }
   const facts = { ...base, hostKeys: [...hosts.values()].map(itemKey) }
   return { s, items, watches, panels, d: derive(s, items, facts), facts, hosts }
