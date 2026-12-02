@@ -9,7 +9,7 @@ import { type NodeStatus, type Timing, itemKey, stageKey, timeOf } from './machi
 import { openDoc } from './doc'
 import { watchRows } from './watches'
 import { blocks, durationOf, SPACE, SUBTEXT, ACCENT_TEXT } from './blocks'
-import { type Region, type StageState, agoOf, isWebUrl, header, prsTab, progressTab, runbookTab, watchesTab } from './regions'
+import { type Region, type StageState, agoOf, dashboardTab, isWebUrl, header, prsTab, progressTab, runbookTab, watchesTab } from './regions'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
 const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Live | null, { shape: 'live' })
@@ -105,7 +105,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     const upd = await safe(read($, updateState), null)
     const auto = await safe(read($, autoUpdate), null)
     // The state machine decides every status (machine.ts): the view only draws it, so no two parts can disagree.
-    const { items: allItems, watches: watchItems, d: machine, facts } = dn as NonNullable<typeof dn>
+    const { items: allItems, watches: watchItems, panels, d: machine, facts } = dn as NonNullable<typeof dn>
     const runs = (await safe(read($, runsAtom), {} as Runs)) ?? {}
     const seen = (await safe(read($, seenAtom), 0)) ?? 0
     // A node's running time: what it counted before, plus the span it runs now.
@@ -178,10 +178,11 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     const nowOrRead = () => (prsStale && prsReadAt !== null ? prsReadAt : clock)
     const merged = sessionPrs.filter(p => p.state === 'merged').length
 
-    // One measure per stage. The pane supplies pull requests for a Deploy stage that has none.
+    // One measure per stage. The pane supplies pull requests for a Deploy stage the agent gave none (a panel's gate
+    // stands beside it).
     const deploy = s.phases.indexOf('Deploy')
     const measures: Count[] = [...s.counts]
-    if (deploy >= 0 && sessionPrs.length > 0 && !measures.some(c => c.phase === deploy))
+    if (deploy >= 0 && sessionPrs.length > 0 && !measures.some(c => c.phase === deploy && c.panel === undefined))
       measures.push({ label: 'Pull requests merged', when: 'every pull request merges', n: merged, m: sessionPrs.length, phase: deploy })
 
     // What is open follows state: a card or an item in progress opens by itself, and a completed one closes. A press
@@ -338,13 +339,16 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     // Tabs: Progress, PRs (always), then each runbook or skill the session follows.
     const onPrs = tab === 'prs'
     const onWatches = tab === 'watches'
+    const onDashboard = tab === 'dashboard' && panels.length > 0
     // The tab bar (blocks.tsx Tabs): Progress, PRs, then one tab for each runbook or skill. One runbook: its tab reads
     // Runbook (or Skill), and its title heads the view. Several: each tab carries its title.
     const pick = (value: string | null) => () => void update($, tabAtom, () => value)
     const tabRow = B.Tabs({
       id: 'tabs',
       tabs: [
-        { key: 'tab-progress', icon: '◔', label: 'Progress', on: book === null && !onPrs && !onWatches, onPress: pick(null) },
+        { key: 'tab-progress', icon: '◔', label: 'Progress', on: book === null && !onPrs && !onWatches && !onDashboard, onPress: pick(null) },
+        // Dashboard: a tab while there is a panel.
+        ...(panels.length > 0 ? [{ key: 'tab-dashboard', icon: '▦', label: 'Dashboard', on: onDashboard, onPress: pick('dashboard') }] : []),
         { key: 'tab-prs', icon: '⎇', label: sessionPrs.length > 0 ? `PRs ${sessionPrs.length}` : 'PRs', on: onPrs, onPress: pick('prs') },
         // Watches: a tab while the session has a watch, or while it is the open tab.
         ...(watches.length > 0 || onWatches ? [{ key: 'tab-watches', icon: '◌', label: `Watches ${watches.filter(w => w.endedAt === null).length}`, on: onWatches, onPress: pick('watches') }] : []),
@@ -374,6 +378,7 @@ export async function renderPane($: EngineInterface, e: Extract<RenderInput, { c
     }
     if (book !== null) return runbookTab(region, book)
     if (onWatches) return watchesTab(region, stage)
+    if (onDashboard) return dashboardTab(region, panels)
 
     return progressTab(region, stage)
 }

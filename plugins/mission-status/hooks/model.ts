@@ -461,6 +461,7 @@ export const RULE =
   'Each task-list step is already an item: never send an item that repeats one under another name; to add a note or a pull request to a step, send its item with taskStep set to the step\'s exact text. ' +
   'When the person sets a goal with /goal, the pane shows it as the goal line by itself: send a project name and stages that fit it. ' +
   'Watches are background work that waits for something (CI, a deploy, an alert feed, a trend): they show in the pane\'s Watching section, never on the stage cards. A background shell, a Monitor, a helper or a scheduled wakeup shows by itself; send watches only to name, shape (until, stream, trend) or report hits on one. Never send an item for watching or waiting. ' +
+  'Panels are readouts of values (a tally, a migration, before and after, service health): send them as panels, or let a background script print PANEL: lines, and never as a watch, which waits for something, or an item, which is work. ' +
   'The pane has four levels: a card is one stage (phases); a step is an item in a card; a sub-step is an item under a step (its parent); ' +
   'sub-sub-steps are one line under a sub-step (its steps; stepsParallel when they run at the same time). ' +
   'Give each step a stable id, and send small step changes as patch operations. Never name a step as its card: a step is work inside the card. ' +

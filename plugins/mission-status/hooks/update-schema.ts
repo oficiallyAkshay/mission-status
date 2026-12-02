@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { HYPOTHESIS_STATES, ITEM_STATES, PATCH_OPS, TEMPLATES } from './model'
+import { MAX_COLUMNS, MAX_PANELS, MAX_ROWS, PANEL_BYTES, PANEL_KINDS, PANEL_STATES } from './panels'
 
 // The update tool the agent calls: its description and input schema (register.tsx registers it).
 export const UPDATE_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = {
@@ -82,6 +83,47 @@ export const UPDATE_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] =
             value: { type: 'number', description: 'The newest reading of a trend' },
             progress: { type: 'string', description: 'How far it is, for example: 4 of 6 checks' },
             job: { type: 'string', description: 'The background task id it names' },
+            remove: { type: 'boolean' },
+          },
+          required: ['id'],
+        },
+      },
+      panels: {
+        type: 'array',
+        description:
+          `Panels: readouts of values the session measures (a tally, a migration, before and after, service health), on the Dashboard tab. A panel waits for nothing and is no step of work: a wait is a watch, a step is an item. Send one by id to add or change it, with only the fields that change; {id, remove: true} drops it. A background script can print PANEL: and one entry as JSON on one line. Send raw values only: the pane works out derived cells, totals, colors and how many values are measured (null: not measured yet). At most ${MAX_PANELS} panels of ${PANEL_BYTES} bytes each.`,
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', description: 'A stable id' },
+            kind: { type: 'string', enum: PANEL_KINDS, description: 'counter: value, of. progress: parts. table: columns, rows, derived. board: things.' },
+            title: { type: 'string', description: 'What it shows, one to four words' },
+            stage: { type: ['string', 'null'], description: 'The name of a stage this panel gates: the stage stays open until every value is measured. null or absent: it gates none.' },
+            better: { type: ['string', 'null'], enum: ['lower', 'higher', null], description: "Which way a counter's change or a table's derived value is good: it sets the color." },
+            value: { type: ['number', 'null'], description: 'counter: the number now' },
+            of: { type: ['number', 'null'], description: 'counter: its denominator, where one exists' },
+            parts: {
+              type: 'array',
+              description: `progress: each part, n done of m. 1 to ${MAX_ROWS}.`,
+              items: { type: 'object', properties: { name: { type: 'string' }, n: { type: ['number', 'null'] }, m: { type: 'number' } }, required: ['name', 'm'] },
+            },
+            columns: { type: 'array', items: { type: 'string' }, description: `table: the names of the raw number columns, 1 to ${MAX_COLUMNS}` },
+            rows: {
+              type: 'array',
+              description: `table: each row and its raw values in column order. 1 to ${MAX_ROWS}; the list replaces the rows before it.`,
+              items: { type: 'object', properties: { name: { type: 'string' }, values: { type: 'array', items: { type: ['number', 'null'] } } }, required: ['name', 'values'] },
+            },
+            derived: {
+              type: ['object', 'null'],
+              description: 'table: one more column the pane works out. difference: to minus from. percent: that as a percent of from. Saved is a difference from After to Before.',
+              properties: { name: { type: 'string' }, op: { type: 'string', enum: ['difference', 'percent'] }, from: { type: 'string', description: 'A column name' }, to: { type: 'string', description: 'A column name' } },
+              required: ['name', 'op', 'from', 'to'],
+            },
+            things: {
+              type: 'array',
+              description: `board: each thing and its state. 1 to ${MAX_ROWS}.`,
+              items: { type: 'object', properties: { name: { type: 'string' }, state: { type: ['string', 'null'], enum: [...PANEL_STATES, null] } }, required: ['name'] },
+            },
             remove: { type: 'boolean' },
           },
           required: ['id'],

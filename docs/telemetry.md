@@ -51,7 +51,7 @@ A scrambled id is the first 16 hex characters of SHA-256 over a secret and the n
 
 ### Never sent
 
-Prompt text, goal text, project names (only their scrambled id), stage or item names, task-list steps, file names, paths, branch names, commands, pull request numbers, titles and links (only their scrambled id), other links, session titles, session ids, repository names, account ids, email addresses, error messages. The metrics code never reads the session id or the account. The onboarding reads the signed-in account at each session start and when it ends, to show itself once for each account; it keeps only a one-way hash of it in the plugin's local store and sends nothing about it. The tests send these through a session and fail if any of them, or anything that looks like an id or a path other than `distinct_id` and the scrambled ids, reaches an event.
+Prompt text, goal text, project names (only their scrambled id), stage or item names, panel names, values and text, task-list steps, file names, paths, branch names, commands, pull request numbers, titles and links (only their scrambled id), other links, session titles, session ids, repository names, account ids, email addresses, error messages. The metrics code never reads the session id or the account. The onboarding reads the signed-in account at each session start and when it ends, to show itself once for each account; it keeps only a one-way hash of it in the plugin's local store and sends nothing about it. The tests send these through a session and fail if any of them, or anything that looks like an id or a path other than `distinct_id` and the scrambled ids, reaches an event.
 
 ## The progress word list
 

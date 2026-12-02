@@ -1,7 +1,8 @@
 import { openPaneAuto } from './surface'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Fresh, Item, Job, Live, Marks, Runs, Summary, Task, Wakeup } from '../types'
+import type { Fresh, Item, Job, Live, Marks, Panel, Runs, Summary, Task, Wakeup } from '../types'
+import { panelGates } from './panels'
 import { keepEnded, outputPathOf } from './watches'
 import { type Derived, type Facts, derive, itemKey, mergeAll, stageKey } from './machine'
 import { MAX_FAILS } from './marker'
@@ -101,10 +102,15 @@ export function hostOf(s: NonNullable<Summary>, items: Item[]): string | null {
   return x === undefined ? null : itemKey(x)
 }
 
-// Everything the machine reads, from the stores, and its derive.
-export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Summary>; items: Item[]; watches: Item[]; d: Derived; facts: Facts } | null> {
-  const s = normalize(await read($, summary))
-  if (s === null) return null
+// The Dashboard tab's panels (panels.ts), saved with the pane.
+const panelsAtom = atom({ plugin: 'mission-status', key: 'panels' } as const, [] as Panel[])
+
+// Everything the machine reads, from the stores, and its derive. A panel that names a stage joins that stage's gates.
+export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Summary>; items: Item[]; watches: Item[]; panels: Panel[]; d: Derived; facts: Facts } | null> {
+  const stored = normalize(await read($, summary))
+  if (stored === null) return null
+  const panels = (await read($, panelsAtom)) ?? []
+  const s = { ...stored, counts: [...stored.counts, ...panelGates(panels, stored.phases)] }
   const steps = (await read($, tasks)) ?? []
   const l = await read($, live)
   const m = await read($, marks).catch(() => null)
@@ -119,7 +125,7 @@ export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Su
   }
   const { cards: items, watches } = mergeAll(s, steps, base)
   const facts = { ...base, hostKey: hostOf(s, items) }
-  return { s, items, watches, d: derive(s, items, facts), facts }
+  return { s, items, watches, panels, d: derive(s, items, facts), facts }
 }
 
 // The running time: a node that runs now has a start; a node that stopped adds its span. Idempotent: a second run at
@@ -165,10 +171,10 @@ let lastSaved = ''
 export async function savePane($: EngineInterface): Promise<void> {
   // A headless run has no person to come back to its pane, and an archived session is gone from the app.
   if ((await read($, headless).catch(() => true)) || (await read($, archived).catch(() => false))) return
-  const value = { summary: await read($, summary), tasks: await read($, tasks), prRefs: await read($, prRefs), prBranches: await read($, prBranches), at: Date.now() }
+  const value = { summary: await read($, summary), tasks: await read($, tasks), prRefs: await read($, prRefs), prBranches: await read($, prBranches), panels: await read($, panelsAtom), at: Date.now() }
   if (value.summary === null) return
   // Checked before the key, so a settle with nothing new does not even ask for the session's file name.
-  const seen = JSON.stringify([value.summary, value.tasks, value.prRefs, value.prBranches])
+  const seen = JSON.stringify([value.summary, value.tasks, value.prRefs, value.prBranches, value.panels])
   if (seen === lastSaved) return
   const key = await savedKey($)
   if (key === null) return
