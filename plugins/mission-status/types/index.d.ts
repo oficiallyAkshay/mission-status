@@ -134,7 +134,9 @@ declare module 'claude-code' {
       // True once the person closed the progress pane; agent updates do not reopen it until /mission-status.
       closedByPerson: boolean
       // True once the session archived itself through the archive tool: its saved pane stays deleted until the person writes.
-      archived: boolean }
+      archived: boolean
+      // A test's stand-in for the build stamp (stamp.ts); nothing writes it.
+      testCommit: string | null }
 
   }
 }
