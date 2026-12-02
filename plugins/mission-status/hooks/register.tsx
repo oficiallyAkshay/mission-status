@@ -1,4 +1,4 @@
-import { openPane, openPaneAuto } from './surface'
+import { askOpen, openPaneAuto } from './surface'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 import type { Job, Summary, Task, Wakeup } from '../types'
@@ -427,7 +427,7 @@ export const register: Register = on => {
 
   on('command.run', { command: 'mission-status' }, async $ => {
     await update($, closedByPerson, () => false).catch(() => undefined)
-    if (!(await openPane($, { id: PANE, title: TITLE }))) return { text: 'The Mission status pane opens in the Claude desktop app; no app window is attached here.' }
+    if (!(await askOpen($, { id: PANE, title: TITLE }))) return { text: 'The Mission status pane did not open: the app did not show it. The pane opens only in the Claude desktop app.' }
     await paneSeen($).catch(() => undefined)
     void poll($)
     return { text: 'The Mission status pane is open.' }
@@ -470,7 +470,7 @@ export const register: Register = on => {
     await agentUpdated($)
     await tick($)
     // With no surface attached there is nowhere to open the pane; the state is kept for the next surface.
-    await openPaneAuto($, { id: PANE, title: TITLE })
+    const shown = await openPaneAuto($, { id: PANE, title: TITLE })
     await paneSeen($).catch(() => undefined)
     // Each agent update reads GitHub at once: pull requests, CI and merges.
     void poll($, true)
@@ -484,7 +484,11 @@ export const register: Register = on => {
     await settle($)
     // A parent the agent called done shows open while a child or a dependency is open: say which, so it can close it.
     const held = await heldReasons($)
-    return { result: `The pane shows the new state (version ${written?.version ?? 0}).${saved}${held}` }
+    const version = written?.version ?? 0
+    const pane = shown
+      ? `The pane shows the new state (version ${version}).`
+      : `The state is saved (version ${version}), but the pane did not open; the person opens it with /mission-status.`
+    return { result: `${pane}${saved}${held}` }
   })
 
   // A draw of the pane marks it open: git and GitHub are read only while it is.

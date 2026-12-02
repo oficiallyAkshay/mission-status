@@ -750,12 +750,18 @@ test('the header says Live while a turn runs, and after it ends the age of the n
   await ui.unmount()
 })
 
-test('no surface attached: the pane never asks to open, so the app prints no "no surface" line', async ($, on) => {
+// The app can show a session while its surface list is empty: the automatic opens ask nothing then, but the person's own
+// /mission-status asks once and answers from what the app did.
+const openRun = async ($: any, on: any, surfaces: string[], answer: 'placed' | 'unplaced' | 'rejects' = 'placed') => {
   const asked: string[] = []
   on('tool.register', () => ({ value: {} }))
   on('command.register', () => ({ value: { command: 'mission-status' } }))
-  on('ui.open', (_: unknown, e: { id: string }) => (asked.push(e.id), { value: { isPlaced: true } }))
-  on('session.surfaces', () => ({ value: [] }))
+  on('ui.open', (_: unknown, e: { id: string }) => {
+    asked.push(e.id)
+    if (answer === 'rejects') throw new Error('refused')
+    return { value: answer === 'placed' ? { isPlaced: true } : { isPlaced: false, reason: 'no surface' } }
+  })
+  on('session.surfaces', () => ({ value: surfaces }))
   on('agent.list', () => ({ value: [] }))
   on('clock.every', () => ({ value: () => {} }))
   on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
@@ -766,10 +772,47 @@ test('no surface attached: the pane never asks to open, so the app prints no "no
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
   // The 5th tool call would open the pane by itself; the agent's first update would too.
   for (let k = 0; k < 6; k++) await $.tool.call({ tool: 'Bash', command: 'ls' } as never)
-  await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 0 })
-  const out = (await $.command.run({ command: 'mission-status', args: '' } as never)) as { text?: string }
+  const update = (await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 0 })) as { result?: string }
+  return { asked, update }
+}
+
+test('no surface attached: the automatic opens never ask, so the app prints no "no surface" line', async ($, on) => {
+  const { asked } = await openRun($, on, [])
   expect(asked).toEqual([])
-  expect(out?.text ?? '').toMatch(/no app window is attached/)
+})
+
+test('no surface attached but the app accepts: /mission-status asks to open the pane once and says it is open', async ($, on) => {
+  const { asked } = await openRun($, on, [])
+  const out = (await $.command.run({ command: 'mission-status', args: '' } as never)) as { text?: string }
+  expect(asked).toEqual(['progress'])
+  expect(out?.text ?? '').toBe('The Mission status pane is open.')
+})
+
+for (const answer of ['unplaced', 'rejects'] as const) {
+  test(`the open is ${answer}: /mission-status says the pane did not open`, async ($, on) => {
+    const { asked } = await openRun($, on, [], answer)
+    const out = (await $.command.run({ command: 'mission-status', args: '' } as never)) as { text?: string }
+    expect(asked).toEqual(['progress'])
+    expect(out?.text ?? '').toMatch(/did not open/)
+  })
+
+  test(`the open is ${answer}: the update says the pane did not open and names /mission-status`, async ($, on) => {
+    const { asked, update } = await openRun($, on, ['desktop'], answer)
+    expect(asked).toContain('progress')
+    expect(update?.result ?? '').toMatch(/did not open.*\/mission-status/)
+    expect(update?.result ?? '').not.toMatch(/The pane shows the new state/)
+  })
+}
+
+test('no surface attached: the update says the pane did not open and names /mission-status', async ($, on) => {
+  const { update } = await openRun($, on, [])
+  expect(update?.result ?? '').toMatch(/did not open.*\/mission-status/)
+  expect(update?.result ?? '').not.toMatch(/The pane shows the new state/)
+})
+
+test('the open is placed: the update says the pane shows the new state', async ($, on) => {
+  const { update } = await openRun($, on, ['desktop'])
+  expect(update?.result ?? '').toMatch(/The pane shows the new state \(version 1\)/)
 })
 }
 
