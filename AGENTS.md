@@ -34,7 +34,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 
 ## Checks
 
-- Run `scripts/check.sh` before a pull request; it is the only type-check, as CI cannot get the engine's types. It finds them beside a loaded dev copy, or in the dev-mods copy when `DEV_MODS` names the dev-mods session folder, or set `CC_TYPES` to the engine's `claude-code.d.ts`; with none found it fails and lists where it looked. It exits non-zero when any step fails; `bash tests/check.test.sh` tests that. Run that test also after adding a stored value: it names each key an atom uses that `PluginState` does not declare, which the plugin's tests do not catch and CI refuses. The check fails on unused locals.
+- Run `scripts/check.sh` before a pull request; it is the only type-check, as CI cannot get the engine's types. It finds them beside a loaded dev copy, or in the dev-mods copy when `DEV_MODS` names the dev-mods session folder, or set `CC_TYPES` to the engine's `claude-code.d.ts`; with none found it fails and lists where it looked. It exits non-zero when any step fails; `bash tests/check.test.sh` tests that. Run that test also after adding a stored value: it names each key an atom uses that `PluginState` does not declare, which the plugin's tests do not catch and CI refuses. The check fails on unused locals, on a parameter or local named `h`, and on a code comment that draws as text. It runs the version rule of CI against the newest main and fails when another open pull request claims the new version; that needs the remote `origin`, and `gh` signed in.
 - `bash tests/plugin.test.sh` runs the plugin's tests alone, and `scripts/check.sh` uses it. It shows the counts and each failure; the full output is in `.test-log/plugin-test.log`, which the next run replaces. Never move or rename a test file to read a failure.
 - `scripts/sync-dev.sh <dev-mods session folder>` copies the plugin into a session, once. It refuses a commit that is not the head of a branch on the remote, a changed plugin folder, a wrong target and a failing `scripts/check.sh` (set `CC_TYPES` for the first copy to a session). `bash tests/sync-dev.test.sh` tests it. Never wrap it in a loop.
 - A change is "live" or "ready to test" only when `scripts/sync-dev.sh --read-back <dev-mods session folder>` exits zero. A test session runs it at its start, and again after each copy in a later turn, as the app reloads the copy when the turn ends. The copied pane shows its version and commit; a release shows no stamp.
@@ -44,7 +44,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 
 ## Pull requests
 
-- Raise the plugin `version` with every plugin change; CI checks it.
+- Raise the plugin `version` with every plugin change, except a change to its tests alone; CI checks it.
 - One behaviour change, one named test that fails without it.
 - Keep `docs/telemetry.md` in step with every metrics field.
 - Write plain English. Put no secrets, personal names or local paths in the repository.

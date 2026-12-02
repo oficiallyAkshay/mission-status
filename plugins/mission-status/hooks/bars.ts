@@ -17,9 +17,9 @@ const FONT = "'Anthropic Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',
 // mask, and the same input always gives the same source, so the app does not rebuild (and flicker) an unchanged one.
 const uid = (...input: unknown[]) => {
   const text = JSON.stringify(input)
-  let h = 2166136261
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
-  return `v${(h >>> 0).toString(36)}`
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
+  return `v${(hash >>> 0).toString(36)}`
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -222,13 +222,13 @@ export function failedBadgeSvg(size = 16, up?: boolean, down?: boolean, amber = 
 export function needsBadgeSvg(size = 16): string {
   const S = size
   const c = S / 2
-  const h = S * 0.11
+  const head = S * 0.11
   const w = S * 0.2
   const mark =
     `<style>.bn{stroke:#E5A23D}.bnf{fill:#E5A23D}@media (prefers-color-scheme:light){.bn{stroke:#A8650A}.bnf{fill:#A8650A}}</style>` +
     `<circle class="bn" cx="${c}" cy="${c}" r="${c - 1.5}" fill="none" stroke-width="1.6"/>` +
-    `<circle class="bnf" cx="${c}" cy="${c - h * 0.9}" r="${h}"/>` +
-    `<path class="bn" d="M${c - w} ${c + w * 1.05} Q${c} ${c + h * 0.6 - w * 0.15} ${c + w} ${c + w * 1.05}" fill="none" stroke-width="1.6" stroke-linecap="round"/>`
+    `<circle class="bnf" cx="${c}" cy="${c - head * 0.9}" r="${head}"/>` +
+    `<path class="bn" d="M${c - w} ${c + w * 1.05} Q${c} ${c + head * 0.6 - w * 0.15} ${c + w} ${c + w * 1.05}" fill="none" stroke-width="1.6" stroke-linecap="round"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${S}" height="${S}">${mark}</svg>`
 }
 

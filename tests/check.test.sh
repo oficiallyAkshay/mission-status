@@ -1,5 +1,6 @@
 #!/bin/bash
-# Tests scripts/check.sh in a sandbox with a fake engine and a fake npx, and the repository's state keys. usage: bash tests/check.test.sh
+# Tests scripts/check.sh in a sandbox with a local remote, a fake engine, a fake npx and a fake gh, and the repository's
+# state keys. usage: bash tests/check.test.sh
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d)
 PASS=0; BAD=0
@@ -8,9 +9,12 @@ no() { BAD=$((BAD+1)); echo "FAIL $1"; }
 
 # Sandbox repo: scripts/check.sh, a tiny plugin, a site build that does nothing, a committed bars.js.
 S="$T/repo"; mkdir -p "$S/scripts" "$S/tests" "$S/plugins/mission-status/hooks" "$S/plugins/mission-status/types" "$S/site/vendor" "$T/bin"
-cp "$HERE/scripts/check.sh" "$S/scripts/check.sh"
+cp "$HERE"/scripts/check*.* "$S/scripts/"
 cp "$HERE/tests/plugin.test.sh" "$S/tests/plugin.test.sh"
 cp "$HERE/.gitignore" "$S/.gitignore"
+mkdir -p "$S/plugins/mission-status/.claude-plugin" "$S/plugins/mission-status/tests"
+echo '{ "version": "1.0.0" }' > "$S/plugins/mission-status/.claude-plugin/plugin.json"
+echo 'export {}' > "$S/plugins/mission-status/tests/a.test.ts"
 echo 'export {}' > "$S/plugins/mission-status/hooks/a.ts"
 echo 'export {}' > "$S/plugins/mission-status/types/index.d.ts"
 echo 'built' > "$S/site/vendor/bars.js"
@@ -20,6 +24,9 @@ if (process.env.FAKE_FAIL === "site-build") process.exit(1);
 if (process.env.FAKE_FAIL === "site-stale") appendFileSync(new URL("./vendor/bars.js", import.meta.url), "x");
 EOF
 git -C "$S" init -q && git -C "$S" add -A && git -C "$S" -c user.name=t -c user.email=t@t commit -qm init
+# The remote: main at the first commit. The sandbox works on its own branch.
+git init -q --bare "$T/remote.git" && git -C "$S" remote add origin "$T/remote.git"
+git -C "$S" push -q origin HEAD:refs/heads/main && git -C "$S" checkout -q -b work
 # Fake engine: fails the step named in FAKE_FAIL. The test step prints the engine's own format: a passing test is one
 # line, a failing one is a line and its message, each line of it indented by two spaces.
 cat > "$T/bin/claude" <<'EOF'
@@ -47,7 +54,14 @@ cat > "$T/bin/npx" <<'EOF'
 [ "$FAKE_FAIL" = types ] && { echo "error TS2322: fake"; exit 2; }
 echo "tsc ran with $*"; exit 0
 EOF
-chmod +x "$T/bin/claude" "$T/bin/npx"
+# Fake gh: prints the open pull requests in FAKE_PRS ("<number> <branch>" lines), or fails as a signed-out gh does.
+cat > "$T/bin/gh" <<'EOF'
+#!/bin/bash
+[ "$FAKE_FAIL" = gh ] && { echo "gh: not signed in" >&2; exit 4; }
+[ -n "$FAKE_PRS" ] && printf '%s\n' "$FAKE_PRS"
+exit 0
+EOF
+chmod +x "$T/bin/claude" "$T/bin/npx" "$T/bin/gh"
 echo 'declare const x: 1' > "$T/types.d.ts"
 mkdir -p "$T/dev/mission-status/.claude-plugin/types/claude-code"; echo 'declare const x: 1' > "$T/dev/mission-status/.claude-plugin/types/claude-code/index.d.ts"
 
@@ -182,6 +196,82 @@ copy; rm -rf "$K/hooks"; mkdir "$K/hooks"
 refused "state keys: no atom key found fails" "no atom key found"
 copy; echo 'export {}' > "$K/types/index.d.ts"
 refused "state keys: no declared key found fails" "no declared key found"
+
+# The version steps. Each change is one commit on top of the first one; reset drops it.
+P="$S/plugins/mission-status"; START=$(git -C "$S" rev-parse HEAD)
+commit() { git -C "$S" add -A && git -C "$S" -c user.name=t -c user.email=t@t commit -qm "$1"; }
+reset() { git -C "$S" reset -q --hard "$START"; }
+set_version() { echo "{ \"version\": \"$1\" }" > "$P/.claude-plugin/plugin.json"; }
+expect() { # expect <name> <zero|fail> <text in the output>
+  local got=fail; [ $RC -eq 0 ] && got=zero
+  if [ "$2" = "$got" ] && grep -qF -- "$3" "$T/out"; then ok "$1"; else no "$1: exit $RC, expected $2 and: $3"; fi
+}
+check() { run CC_TYPES="$T/types.d.ts" "$@"; }
+
+echo 'export const a = 1' > "$P/hooks/a.ts"; commit "no version"
+check; expect "plugin change with no new version: exit non-zero" fail "version check FAILED"
+reset
+
+# Pull request 7 claims 1.1.0 from another branch; pull request 8 is this branch's own and claims 1.2.0.
+set_version 1.1.0; commit "claims 1.1.0"; git -C "$S" push -q origin HEAD:refs/pull/7/head; reset
+set_version 1.2.0; commit "claims 1.2.0"; git -C "$S" push -q origin HEAD:refs/pull/8/head; reset
+PRS=$'7 other\n8 work'
+echo 'export const a = 1' > "$P/hooks/a.ts"; set_version 1.1.0; commit "same version as pull request 7"
+check FAKE_PRS="$PRS"; expect "version claimed by another pull request: exit non-zero" fail "pull request 7 already claims 1.1.0"
+check FAKE_FAIL=gh; expect "unreadable pull request list: exit non-zero" fail "could not read the open pull requests"
+check FAKE_PRS="9 gone"; expect "unreadable pull request: exit non-zero" fail "could not read the version of pull request 9"
+reset
+echo 'export const a = 1' > "$P/hooks/a.ts"; set_version 1.2.0; commit "own version"
+check FAKE_PRS="$PRS"; expect "version no other pull request claims: exit 0" zero "no other open pull request claims 1.2.0"
+check FAKE_PRS=""; expect "no open pull request: exit 0" zero "no other open pull request claims 1.2.0"
+reset
+check FAKE_FAIL=gh; expect "version not changed: the pull requests are not read" zero "version check passed"
+git -C "$S" remote set-url origin "$T/nowhere.git"
+check; expect "unreadable remote main: exit non-zero" fail "could not fetch main from origin"
+git -C "$S" remote set-url origin "$T/remote.git"
+
+# A change to the plugin's tests alone is not a release.
+version() { (cd "$S" && bash scripts/check-version.sh "$START" HEAD) > "$T/out" 2>&1; RC=$?; }
+echo 'export const a = 1' > "$P/tests/a.test.ts"; commit "tests only"
+version; expect "check-version: a change to tests alone passes" zero "no new version needed"
+check; expect "check: a change to tests alone passes" zero "version check passed"
+echo 'export const a = 1' > "$P/hooks/a.ts"; commit "tests and hooks"
+version; expect "check-version: tests and other files with no new version fail" fail "raise \"version\""
+reset
+grep -q "^#.*test-only change is not a release" "$HERE/scripts/check-version.sh" && ok "check-version header: a test-only change is not a release" || no "check-version header does not say it"
+grep "git diff --quiet" "$HERE/.github/workflows/release.yml" | grep -qF "':(exclude)plugins/mission-status/tests'" && ok "release.yml leaves the tests folder out" || no "release.yml compares the tests folder"
+
+# The drawing code step: each line is one hooks source, in a file of its own.
+bad() { # bad <name> <text in the output> <source>
+  printf '%s\n' "$3" > "$P/hooks/b.tsx"; check; rm "$P/hooks/b.tsx"; expect "drawing: $1" fail "$2"
+}
+good() { printf '%s\n' "$2" > "$P/hooks/b.tsx"; check; rm "$P/hooks/b.tsx"; expect "drawing: $1" zero "drawing code clean"; }
+H="hides the JSX factory"; C="draws as text"
+bad "parameter named h" "$H" 'export const f = (h: number) => 1'
+bad "arrow parameter named h" "$H" 'export const f = h => 1'
+bad "function parameter named h" "$H" 'function f(a, h) { return <Box/> }'
+bad "rest parameter named h" "$H" 'function f(...h) { return <Box/> }'
+bad "local named h" "$H" 'function f() { const h = 1 }'
+bad "second declarator named h" "$H" 'function f() { let a = 1, h = 2 }'
+bad "destructured h" "$H" 'function f(o) { const { h } = o }'
+bad "destructured to h" "$H" 'function f(o) { const { a: h } = o }'
+bad "array pattern h" "$H" 'function f(o) { const [a, h] = o }'
+bad "loop variable h" "$H" 'for (const h of []) {}'
+bad "caught h" "$H" 'try {} catch (h) {}'
+bad "function named h" "$H" 'function h() {}'
+bad "h in a template hole" "$H" 'export const f = `${[1].map(h => 1)}`'
+bad "h inside layout braces" "$H" 'export const f = () => <Box>{[1].map(h => <Text>x</Text>)}</Box>'
+bad "line comment in layout" "b.tsx:3: this comment $C" $'export const f = () => (\n  <Box>\n    // it draws\n    <Text>x</Text>\n  </Box>\n)'
+bad "block comment in layout" "$C" 'export const f = () => <Box>/* it draws */</Box>'
+bad "comment after a tag in a fragment" "$C" 'export const f = () => <><Text a="x">y</Text> // it draws
+</>'
+bad "comment in layout inside a condition" "$C" 'export const f = (a: boolean) => a && <Box>{a ? <Text>// x</Text> : null}</Box>'
+bad "a file that cannot be read" "cannot read this file" 'export const f = () => <Box>'
+good "comment in braces, between entries, in a tag and before a statement" $'export const f = () => {\n  // before\n  const a = [\n    1, // one\n    /* two */ 2,\n  ]\n  return (\n    <Box // in a tag\n      w={1}>\n      {/* in braces */}\n      {\n        // a line in braces\n      }\n      <Text>see a://b it\'s</Text>\n    </Box>\n  )\n}'
+good "the name h as a property, a string, a call and a pattern" $'export const f = (o: { h: number }, n: number) => [o.h, { h: 1 }, "h", `h`, /h[/]\\//.test("//"), n / 2 / 3]\nexport const g = () => h(Box, null)\nexport const k = <T,>(a: Array<T>) => a.length < 2'
+if (cd "$HERE" && node scripts/check-drawing.mjs plugins/mission-status/hooks) > "$T/out" 2>&1 && grep -q "^[1-9][0-9]* files read, 0 faults" "$T/out"; then ok "drawing: the repository's own hooks pass"; else no "drawing: the repository's own hooks: $(cat "$T/out")"; fi
+mkdir "$T/empty"
+node "$HERE/scripts/check-drawing.mjs" "$T/empty" >/dev/null 2>&1 && no "drawing: an empty folder passes" || ok "drawing: an empty folder fails"
 
 rm -rf "$T"
 echo "$PASS passed, $BAD failed"

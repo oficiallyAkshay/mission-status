@@ -1,6 +1,7 @@
 #!/bin/bash
-# Runs the checks on the plugin: validate, type-check, tests, site copy. Output streams and is kept in /tmp (LOG overrides).
+# Runs the checks on the plugin: validate, type-check, tests, site copy, drawing code, version. Output streams and is kept in /tmp (LOG overrides).
 # The tests step shows the counts and the failures; tests/plugin.test.sh keeps the engine's full output in .test-log/.
+# The version steps read main from the remote named origin and, for a new version, the open pull requests through gh.
 # Exits non-zero when any step fails, and when the type-check cannot run (it never skips to a pass).
 # CC_TYPES: the engine's claude-code.d.ts (the plugin-authoring skill prints its path when it loads). Without it, the
 # types the engine lays beside a loaded dev copy are used when present (.claude-plugin/types/claude-code/index.d.ts),
@@ -24,6 +25,7 @@ if [ -z "$CC_TYPES" ] || [ ! -f "$CC_TYPES" ]; then
 fi
 LOG="${LOG:-/tmp/mission-status-check-$(date +%s).log}"
 FAIL=0
+version_at() { git show "$1:plugins/mission-status/.claude-plugin/plugin.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version'; }
 {
   echo "[$(date -u +%FT%TZ)] engine $("$CLAUDE" --version 2>/dev/null)"; echo "[$(date -u +%FT%TZ)] validate"
   "$CLAUDE" plugin validate . 2>&1 | grep -E "✘|✔|❯"
@@ -40,6 +42,35 @@ FAIL=0
   # The site keeps a built copy of the drawing code; CI fails when it is stale.
   echo "[$(date -u +%FT%TZ)] site copy"
   if (cd ../.. && node site/build.mjs >/dev/null 2>&1 && git diff --quiet -- site/vendor/bars.js); then echo "site copy current"; else echo "site copy FAILED: build failed or site/vendor/bars.js changed: commit it"; FAIL=1; fi
+  echo "[$(date -u +%FT%TZ)] drawing code"
+  if node ../../scripts/check-drawing.mjs hooks; then echo "drawing code clean"; else echo "drawing code FAILED"; FAIL=1; fi
+  # The version rule of CI (scripts/check-version.sh), on the current commit and the newest main.
+  echo "[$(date -u +%FT%TZ)] version"
+  if ! git fetch -q origin main || ! MAIN=$(git rev-parse FETCH_HEAD); then
+    echo "version check FAILED: could not fetch main from origin: this check needs the remote named origin"; FAIL=1
+  else
+    if (cd ../.. && bash scripts/check-version.sh "$MAIN" HEAD); then echo "version check passed"; else echo "version check FAILED"; FAIL=1; fi
+    # A new version must not be the version that another open pull request claims.
+    if ! WAS=$(version_at "$MAIN") || ! NOW=$(version_at HEAD); then
+      echo "claimed version FAILED: could not read the plugin's version"; FAIL=1
+    elif [ "$WAS" != "$NOW" ]; then
+      echo "[$(date -u +%FT%TZ)] claimed version"
+      if ! PRS=$(gh pr list --state open --limit 1000 --json number,headRefName --jq '.[] | "\(.number) \(.headRefName)"'); then
+        echo "claimed version FAILED: could not read the open pull requests: this check needs gh, signed in"; FAIL=1
+      else
+        BRANCH=$(git branch --show-current); CLAIMED=0
+        while read -r NUMBER HEAD_BRANCH; do
+          [ -z "$NUMBER" ] || [ "$HEAD_BRANCH" = "$BRANCH" ] && continue
+          if ! git fetch -q origin "refs/pull/$NUMBER/head" </dev/null || ! THEIRS=$(version_at FETCH_HEAD); then
+            echo "claimed version FAILED: could not read the version of pull request $NUMBER"; CLAIMED=1
+          elif [ "$THEIRS" = "$NOW" ]; then
+            echo "claimed version FAILED: pull request $NUMBER already claims $NOW: raise the version again"; CLAIMED=1
+          fi
+        done <<< "$PRS"
+        if [ "$CLAIMED" -eq 0 ]; then echo "no other open pull request claims $NOW"; else FAIL=1; fi
+      fi
+    fi
+  fi
   [ "$FAIL" -eq 0 ] && RESULT=passed || RESULT=FAILED
   echo "check $RESULT; full test log: $(cd ../.. && pwd)/.test-log/plugin-test.log"
   [ "$FAIL" -eq 0 ]
