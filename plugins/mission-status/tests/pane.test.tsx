@@ -1024,6 +1024,98 @@ test('layout: every row has one badge and one control width, and every time sits
   expect(new Set(rows.map(r => col(r, 'ctl')?.props.width)).size).toBe(1)
   await ui.unmount()
 })
+
+// The forms the desktop drops or mis-sizes, which a headless browser draws as if nothing were wrong. The table in
+// AGENTS.md lists them. Returns one line for each bad drawing. Not seen: a size set in a style or by a viewBox, and
+// a drawing whose source starts with an XML prolog.
+const TALLEST = 100
+const px = (source: string, side: 'width' | 'height') => {
+  const v = new RegExp(`^[^<]*<svg\\b[^>]*\\s${side}=["']([\\d.]+)(px)?["']`).exec(source)
+  return v === null ? null : Number(v[1])
+}
+const badForms = (root: Node): string[] =>
+  walk(root).filter(x => x.node.type === 'Svg').flatMap(({ node, path }) => {
+    const { alt, height, width } = node.props
+    const source = String(node.props.source ?? '')
+    const boxes = path.filter(n => n.type === 'Box')
+    const name = String(alt ?? '').trim()
+    const bad: string[] = []
+    if (name === '') bad.push('empty description')
+    // A box that is no row is a column, which stretches what it holds unless the drawing is given its width in pixels.
+    if (boxes.at(-1)?.props.flexDirection !== 'row' && px(source, 'width') !== null && typeof width !== 'number') bad.push('stretched')
+    if (Math.max(typeof height === 'number' ? height : 0, px(source, 'height') ?? 0) > TALLEST && !boxes.some(b => b.props.overflow === 'hidden' || b.props.overflowY === 'hidden')) bad.push('tall with no clip')
+    return bad.map(form => `${name}: ${form}`)
+  })
+const box = (props: Record<string, unknown>, ...children: unknown[]) => ({ type: 'Box', props: { ...props, children } })
+const drawing = (props: Record<string, unknown>) => ({ type: 'Svg', props: { alt: 'A mark', ...props } })
+const svgOf = (width: string, height: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"></svg>`
+const formsOf = (tree: unknown) => badForms(nodeOf(tree) as Node)
+
+test('desktop forms: an empty description, a stretched fixed-width drawing and a tall drawing with no clip each fail', () => {
+  const ok = svgOf('100%', '16')
+  for (const alt of ['', '  ', undefined]) expect(formsOf(box({}, drawing({ source: ok, alt })))).toEqual([': empty description'])
+  const round = svgOf('16', '16')
+  for (const column of [{ flexDirection: 'column', alignItems: 'stretch' }, { flexDirection: 'column' }, {}]) {
+    expect(formsOf(box(column, drawing({ source: round, height: 16 })))).toEqual(['A mark: stretched'])
+    expect(formsOf(box(column, drawing({ source: round, height: 16, width: '100%' })))).toEqual(['A mark: stretched'])
+    expect(formsOf(box(column, drawing({ source: round, height: 16, width: 16 })))).toEqual([])
+    expect(formsOf(box(column, drawing({ source: ok, height: 16 })))).toEqual([])
+  }
+  for (const size of [{ source: svgOf('100%', '101') }, { source: ok, height: 101 }]) {
+    expect(formsOf(box({ position: 'relative' }, drawing(size)))).toEqual(['A mark: tall with no clip'])
+    expect(formsOf(box({ overflow: 'hidden' }, box({ position: 'absolute' }, drawing(size))))).toEqual([])
+  }
+  expect(formsOf(box({}, drawing({ source: svgOf('100%', '100') })))).toEqual([])
+  // Each bad drawing is named, wherever it stands in the tree.
+  expect(formsOf(box({}, box({ flexDirection: 'row' }, box({}, drawing({ source: round })), drawing({ source: ok, alt: '' }))))).toEqual(['A mark: stretched', ': empty description'])
+})
+
+test('desktop forms: the Progress and Welcome panes hold none, while row and list stretch and the clipped trunk pass', async ($, on) => {
+  on('theme.set', () => ({ value: { isDrawn: true, requestId: 'backdrop' } }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  const clock = await start($, on)
+  await send($, {
+    project: 'P',
+    phases: ['Plan', 'Build', 'Test', 'Ship'],
+    phase: 1,
+    counts: [{ phase: 0, when: 'Plan approved', text: 'Met' }, { phase: 1, when: 'the tests pass', n: 1, m: 2 }],
+    items: [
+      { id: 'a', phase: 1, name: 'Done step', status: 'done' },
+      { id: 'b', phase: 1, name: 'Running step', status: 'now', note: 'a note', steps: ['One', 'Two'], stepsParallel: true },
+      { id: 'c', phase: 1, name: 'Child step', status: 'now', parent: 'b' },
+      { id: 'd', phase: 1, name: 'Failed step', status: 'failed' },
+      { id: 'e', phase: 1, name: 'Look approval', status: 'needs' },
+      { id: 'f', phase: 1, name: 'Wait for CI', status: 'now' },
+      { id: 'g', phase: 1, name: 'Later step', status: 'next', after: 'Running step' },
+    ],
+    runbooks: [{ id: 'release', title: 'Release', steps: [{ name: 'Pick', status: 'done' }, { name: 'Publish', status: 'now' }] }],
+  })
+  await clock.advance(1_000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  for (const tab of ['tab-prs', 'tab-watches', 'tab-release', 'tab-progress']) {
+    await ui.press({ key: tab })
+    const all = walk(nodeOf(await ui.drawn()) as Node).map(x => x.node)
+    expect(all.some(x => x.type === 'Svg')).toBe(true)
+    expect(badForms(all[0] as Node)).toEqual([])
+  }
+  // The last tab is Progress: the forms that look bad and are not are on it.
+  const nodes = walk(nodeOf(await ui.drawn()) as Node).map(x => x.node)
+  for (const flexDirection of ['row', 'column']) expect(nodes.some(x => x.props.flexDirection === flexDirection && x.props.alignItems === 'stretch')).toBe(true)
+  expect(nodes.some(x => x.type === 'Svg' && x.props.height === 4000)).toBe(true)
+  await ui.unmount()
+
+  const welcome = await $.ui.mount({ ...PANE, requestId: 'mission-status-welcome', props: { ...PANE.props, title: 'Welcome' }, surface: 'desktop' })
+  const check = async () => {
+    const root = nodeOf(await welcome.drawn()) as Node
+    expect(walk(root).filter(x => x.node.type === 'Svg').length).toBe(2)
+    expect(badForms(root)).toEqual([])
+  }
+  await check()
+  await welcome.press({ key: 'next' })
+  expect(await welcome.find({ type: 'Button', key: 'done' })).toBeTruthy()
+  await check()
+  await welcome.unmount()
+})
 }
 
 // ---- was substeps.test.tsx
