@@ -1,5 +1,5 @@
 #!/bin/bash
-# Tests scripts/check.sh in a sandbox with a fake engine and a fake npx. usage: bash tests/check.test.sh
+# Tests scripts/check.sh in a sandbox with a fake engine and a fake npx, and the repository's state keys. usage: bash tests/check.test.sh
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 T=$(mktemp -d)
 PASS=0; BAD=0
@@ -127,6 +127,61 @@ touch "$T/go"; wait $HOLDER
 wait $WAITER && grep -q "700 pass" "$T/waited" && ok "a freed lock: the runner runs" || no "a freed lock: the runner did not run"
 
 [ -z "$(git -C "$S" status --porcelain)" ] && ok "a run leaves no file in git status" || no "git status: $(git -C "$S" status --porcelain)"
+
+# Every stored value an atom names must be declared in PluginState. CI's plugin validate refuses one that is not, after
+# the push. The comparison reads text: an atom call it cannot read is a failure, and so is finding no key on either side.
+state_keys() { # state_keys <plugin folder>; sets RC, output in $T/out
+  node - "$1" > "$T/out" 2>&1 <<'EOF'
+const fs = require("node:fs"), path = require("node:path");
+const dir = process.argv[2], bad = [], used = new Map(), declared = new Set();
+for (const f of fs.readdirSync(path.join(dir, "hooks"), { recursive: true }).map(String).filter((f) => /\.tsx?$/.test(f))) {
+  const src = fs.readFileSync(path.join(dir, "hooks", f), "utf8");
+  for (const m of src.matchAll(/\batom(?:\s+as\s|\s*(?:<[^()]*>)?\s*\()/g)) {
+    const at = `${f}:${src.slice(0, m.index).split("\n").length}`;
+    const spec = (src.slice(m.index + m[0].length).match(/^\s*\{([^{}]*)\}/) || [])[1] || "";
+    const field = (name) => (spec.match(new RegExp(`(?:^|[\\s,])${name}\\s*:\\s*(['"])([^'"]+)\\1\\s*(?:,|$)`)) || [])[2];
+    if (!field("plugin") || !field("key")) bad.push(`cannot read the key of an atom (${at})`);
+    else if (field("plugin") === "mission-status" && !used.has(field("key"))) used.set(field("key"), at);
+  }
+}
+// The text of the 'mission-status' member at its own level: what is inside a nested type is left out.
+const types = fs.readFileSync(path.join(dir, "types/index.d.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+const body = types.split(/interface PluginState\s*\{\s*['"]mission-status['"]\s*:\s*\{/)[1] || "";
+let top = "", depth = 0;
+for (const c of body) {
+  if ("}])".includes(c) && --depth < 0) break;
+  if (depth === 0) top += c;
+  if ("{[(".includes(c)) depth++;
+}
+for (const m of top.matchAll(/(?:^|[;,\n])\s*(?:readonly\s+)?['"]?(\w+)['"]?\??\s*:/g)) declared.add(m[1]);
+if (!used.size) bad.push("no atom key found");
+if (!declared.size) bad.push("no declared key found");
+for (const [key, at] of used) if (!declared.has(key)) bad.push(`not declared in PluginState: ${key} (${at})`);
+console.log(bad.length ? bad.join("\n") : `${used.size} state keys, all declared`);
+process.exit(bad.length ? 1 : 0);
+EOF
+  RC=$?
+}
+K="$T/keys"
+copy() { rm -rf "$K"; mkdir "$K"; cp -R "$HERE/plugins/mission-status/hooks" "$HERE/plugins/mission-status/types" "$K"; }
+refused() { # refused <name> <text the output must hold>
+  state_keys "$K"
+  [ $RC -ne 0 ] && grep -qF "$2" "$T/out" && ok "$1" || no "$1: exit $RC: $(cat "$T/out")"
+}
+state_keys "$HERE/plugins/mission-status"
+[ $RC -eq 0 ] && grep -qE "^[1-9][0-9]* state keys, all declared" "$T/out" && ok "state keys: every atom key is declared in PluginState" || no "state keys: exit $RC: $(cat "$T/out")"
+copy; echo "const a = atom({ plugin: 'mission-status', key: 'notDeclared' } as const, 0)" >> "$K/hooks/store.ts"
+refused "state keys: an undeclared key fails and is named" "not declared in PluginState: notDeclared ("
+copy; printf 'const a = atom<number>(\n  { key: "failures", plugin: "mission-status" } as const, 0)\n' > "$K/hooks/new.tsx"
+refused "state keys: a key declared only inside another value's type fails" "not declared in PluginState: failures ("
+copy; echo 'const a = atom(spec, 0)' >> "$K/hooks/store.ts"
+refused "state keys: an atom call with no literal key fails" "cannot read the key of an atom"
+copy; echo "import { atom as made } from 'claude-code'" >> "$K/hooks/store.ts"
+refused "state keys: a renamed atom import fails" "cannot read the key of an atom"
+copy; rm -rf "$K/hooks"; mkdir "$K/hooks"
+refused "state keys: no atom key found fails" "no atom key found"
+copy; echo 'export {}' > "$K/types/index.d.ts"
+refused "state keys: no declared key found fails" "no declared key found"
 
 rm -rf "$T"
 echo "$PASS passed, $BAD failed"
