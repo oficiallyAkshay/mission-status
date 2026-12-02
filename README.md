@@ -88,4 +88,6 @@ Both stay off when `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set and in a he
 
 The onboarding reads the signed-in account at each session start and when it ends, to show itself once per account; it keeps only a one-way hash of it on your machine and sends nothing about it.
 
+On a Mac, a session's first save of its pane reads the desktop app's own session files on your machine, to remove the saved panes of sessions the app has archived; it never writes to those files and sends nothing from them.
+
 By default anonymous usage counts are on after the onboarding shows them; `/pane-metrics off` stops them, a headless session sends none, and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` stops every send. Every event and field is listed in [docs/telemetry.md](docs/telemetry.md). By default the plugin updates itself between turns; the onboarding switch or the pane's Turn on auto-update button sets it.

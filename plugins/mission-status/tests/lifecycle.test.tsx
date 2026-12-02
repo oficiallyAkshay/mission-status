@@ -691,7 +691,8 @@ const boot = async ($: any, on: any, o: Boot = {}) => {
     kept.set(e.key, after.get(e.key))
     return { value: undefined }
   })
-  on('store.delete', (_: unknown, e: { key: string }) => (kept.delete(e.key), { value: undefined }))
+  const deleted: string[] = []
+  on('store.delete', (_: unknown, e: { key: string }) => (deleted.push(e.key), kept.delete(e.key), { value: undefined }))
   on('store.keys', () => ({ value: [...kept.keys()] }))
   // The pane's 1 s and 5 s clocks, counted above the mock clock.
   on('clock.every', { ms: [1000, 5000] }, (_: unknown, e: { ms: number }, next: any) => (clocks.push(e.ms), next(e)))
@@ -719,7 +720,7 @@ const boot = async ($: any, on: any, o: Boot = {}) => {
   on('session.end', (_: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
   const isInteractive = o.interactive !== false
   await $.session.start({ cwd: '/', surface: isInteractive ? 'desktop' : null, isInteractive })
-  return { kept, clocks, opened, clock }
+  return { kept, deleted, clocks, opened, clock }
 }
 
 test('a headless run starts no pane clock and saves no pane; a desktop attach starts one set of clocks, restores the saved pane and saves changes', async ($, on) => {
@@ -810,5 +811,79 @@ test('saved panes: a pane write the store refused is saved at a later settle', a
   await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up' } as never)
   expect(refusals <= 0).toBe(true)
   expect(savedOf(w.kept)?.summary?.project).toBe('Refused once')
+})
+
+// The app's session files: <root>/<folder>/<folder>/local_<id>.json, as JSON text or as it stands; a null cannot be read.
+const APP = '/home/u/Library/Application Support/Claude/claude-code-sessions'
+const OTHER = 'pane-other-session-0200'
+const inApp = (name: string, isArchived?: unknown) => ({ sessionId: 'local_x', cliSessionId: name, ...(isArchived === undefined ? {} : { isArchived }) })
+const appFiles = (on: any, files: Record<string, unknown>, unlisted?: string) => {
+  const paths = Object.fromEntries(Object.entries(files).map(([name, v]) => [`${APP}/${name}`, v]))
+  on('fs.list', (_: unknown, e: { path: string }) => {
+    const under = Object.keys(paths).filter(p => p.startsWith(`${e.path}/`)).map(p => p.slice(e.path.length + 1))
+    if (e.path === unlisted || under.length === 0) return { deny: 'ENOENT' }
+    const names = [...new Set(under.map(p => p.split('/')[0] as string))]
+    return { value: names.map(name => ({ name, kind: under.includes(name) ? 'file' : 'dir', size: 0, mtimeMs: 0, isLink: false })) }
+  })
+  on('fs.read', (_: unknown, e: { path: string }) => {
+    const v = paths[e.path]
+    return v == null ? { deny: 'ENOENT' } : { value: typeof v === 'string' ? v : JSON.stringify(v) }
+  })
+}
+const firstSave = ($: any) => send($, { project: 'First save', phases: ['Plan', 'Build'], phase: 1 })
+
+for (const way of ['a click', 'the app by itself', "another session's archive call"])
+  test(`app archive: the saved pane of a session archived by ${way} goes at the first save of a new session`, async ($, on) => {
+    // Every way sets the one mark in the session's file; only that session's pane goes.
+    appFiles(on, { 'a/b/local_1.json': inApp('other-session-0200', true), 'a/b/local_2.json': inApp('live-session-0300', false), 'a/c/local_3.json': inApp('gone-session-0400', true), 'a/.DS_Store': 'x', 'a/b/notes.txt': 'x' })
+    const w = await boot($, on, { kept: { [OTHER]: old(1), 'pane-live-session-0300': old(2), 'pane-unlisted-session': old(3) } })
+    if (way.startsWith('another')) await $.tool.call({ tool: ARCHIVE, session_id: 'local_1' } as never)
+    expect(w.kept.has(OTHER)).toBe(true)
+    await firstSave($)
+    expect(panes(w.kept).sort()).toEqual(['pane-live-session-0300', SLOT, 'pane-unlisted-session'].sort())
+    expect(savedOf(w.kept)?.summary?.project).toBe('First save')
+  })
+
+// Each keeps the saved pane, and the save still lands. Where a file is at fault, another one names the pane as archived.
+const MARKED = { 'a/b/local_1.json': inApp('other-session-0200', true) }
+const KEEPS: [string, Record<string, unknown>, string?][] = [
+  ['the folder cannot be listed', MARKED, APP],
+  ['a folder inside it cannot be listed', { ...MARKED, 'a/c/local_2.json': inApp('live-session-0300', false) }, `${APP}/a/c`],
+  ['a file cannot be read', { ...MARKED, 'a/c/local_2.json': null }],
+  ['a file does not parse', { ...MARKED, 'a/c/local_2.json': '{"cliSessionId":' }],
+  ['a file holds no object', { ...MARKED, 'a/c/local_2.json': 'null' }],
+  ['the file lacks the archive mark', { 'a/b/local_1.json': inApp('other-session-0200') }],
+  ['the file lacks the transcript', { 'a/b/local_1.json': { isArchived: true } }],
+  ['the mark is not true itself', { 'a/b/local_1.json': inApp('other-session-0200', 'true') }],
+  ['the file says not archived', { 'a/b/local_1.json': inApp('other-session-0200', false) }],
+  ['two files disagree', { 'a/c/local_0.json': inApp('other-session-0200', false), ...MARKED, 'a/d/local_2.json': inApp('other-session-0200', true) }],
+]
+for (const [why, files, unlisted] of KEEPS)
+  test(`app archive: nothing goes when ${why}, and the save lands`, async ($, on) => {
+    appFiles(on, files, unlisted)
+    const w = await boot($, on, { kept: { [OTHER]: old(1) } })
+    await firstSave($)
+    expect(panes(w.kept).sort()).toEqual([OTHER, SLOT].sort())
+    expect(savedOf(w.kept)?.summary?.project).toBe('First save')
+  })
+
+test("app archive: the session's own pane stays while the app calls it archived, and the save lands", async ($, on) => {
+  appFiles(on, { ...MARKED, 'a/b/local_9.json': inApp('test-session-0100', true) })
+  const w = await boot($, on, { kept: { [SLOT]: SAVED, [OTHER]: old(1) } })
+  await firstSave($)
+  expect(w.kept.has(OTHER)).toBe(false)
+  expect(w.deleted).toEqual([OTHER])
+  expect(savedOf(w.kept)?.summary?.project).toBe('First save')
+})
+
+test('app archive: a message from the person saves a pane that another session swept', async ($, on) => {
+  const w = await boot($, on)
+  await firstSave($)
+  // Another session sweeps it, as the app has this session archived.
+  w.kept.delete(SLOT)
+  await $.prompt.submit({ text: '<task-notification><task-id>bjob0001</task-id><status>completed</status></task-notification>' } as never)
+  expect(w.kept.has(SLOT)).toBe(false)
+  await $.prompt.submit({ text: 'Carry on' } as never)
+  expect(savedOf(w.kept)?.summary?.project).toBe('First save')
 })
 }
