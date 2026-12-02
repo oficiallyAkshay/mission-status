@@ -45,4 +45,6 @@ Read this before the first look change: a headless browser shows none of it. A t
 - Keep `docs/telemetry.md` in step with every metrics field.
 - Write plain English. Put no secrets, personal names or local paths in the repository.
 - A change to how the pane draws is checked in the desktop app before the pull request, and the body says what was seen. A layout fix is measured from the rendered tree, not guessed.
+- A change meant to make the pane look different opens as a draft with the label `needs owner look` (create it when it is missing), and auto-merge is not armed while the label is on. Only the owner, or a session acting on the owner's stated yes after the look, removes the label and marks the pull request ready; this holds also when a closing routine tells a session to merge its open work. A later push that changes what the owner sees makes it a draft with the label again.
+- A change meant to look the same does not wait for the owner; before and after pictures prove it.
 - A revert ships as its own pull request that gives its reason.
