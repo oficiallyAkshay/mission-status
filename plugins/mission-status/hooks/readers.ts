@@ -1,8 +1,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Helper, ItemCi, Job, Live, PrRecord, Summary } from '../types'
+import type { Helper, ItemCi, Job, Live, Panel, PrRecord, Summary } from '../types'
 import { nowOf } from './store'
 import { byteLength } from './model'
+import { mergePanels } from './panels'
 import { applyOutput } from './watches'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
@@ -10,6 +11,8 @@ const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Li
 // Background jobs (watches): the poll reads each job's new output for HIT, VALUE and other lines, and an ended job's
 // last output once.
 const jobs = atom({ plugin: 'mission-status', key: 'jobs' } as const, [] as Job[])
+// The Dashboard tab's panels: a job's PANEL: lines change them.
+const panelsAtom = atom({ plugin: 'mission-status', key: 'panels' } as const, [] as Panel[])
 const nowAtom = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
 
 // Each pull request is read at most once a minute, whether the pane shows or not; a merged or closed one is not read
@@ -454,7 +457,9 @@ const PART = 256 * 1024
 // from outside (not by its own hit) writes no more, so its tail with no newline is its last line. Late lines count as
 // on-time ones, but the end time stays and a failed job stays failed. A part with no newline at all is one line longer
 // than a part: it is skipped, as the transcript scan does, so the reading never stalls on it.
-async function readJob($: EngineInterface, j: Job, at: number): Promise<Job | null> {
+// panels: the panel entries those parts printed, in order.
+async function readJob($: EngineInterface, j: Job, at: number): Promise<{ job: Job; panels: unknown[] } | null> {
+  const panels: unknown[] = []
   const ended = j.endedAt != null
   const stopped = ended && j.outcome !== 'hit'
   let job: Job = ended ? { ...j, endedAt: null, outcome: null } : j
@@ -467,6 +472,7 @@ async function readJob($: EngineInterface, j: Job, at: number): Promise<Job | nu
       const out = applyOutput(job, stopped && !full && !text.endsWith('\n') ? `${text}\n` : text, at)
       if (out.used > 0) {
         job = out.job
+        panels.push(...out.panels)
         offset += byteLength(text.slice(0, out.used))
       } else if (full) offset += byteLength(text)
       else break
@@ -475,21 +481,26 @@ async function readJob($: EngineInterface, j: Job, at: number): Promise<Job | nu
   } catch {
     if (!ended) return null
   }
-  if (!ended) return offset === (j.read ?? 0) ? null : { ...job, read: offset }
-  return { ...job, read: offset, endedAt: j.endedAt, outcome: j.outcome === 'failed' ? 'failed' : (job.outcome ?? j.outcome), drained: true }
+  if (!ended) return offset === (j.read ?? 0) ? null : { job: { ...job, read: offset }, panels }
+  return { job: { ...job, read: offset, endedAt: j.endedAt, outcome: j.outcome === 'failed' ? 'failed' : (job.outcome ?? j.outcome), drained: true }, panels }
 }
 
-// Each job's output not yet read: its watch lines move its hits, readings and progress.
+// Each job's output not yet read: its watch lines move its hits, readings and progress; its panel lines, the Dashboard.
 async function readJobs($: EngineInterface): Promise<void> {
   const list = (await read($, jobs).catch(() => [])) ?? []
   const due = list.filter(j => j.drained !== true && typeof j.path === 'string' && j.path !== '')
   if (due.length === 0) return
   const at = Date.now()
   const changed = new Map<string, Job>()
+  const panels: unknown[] = []
   for (const j of due) {
     const next = await readJob($, j, at)
-    if (next !== null) changed.set(j.id, next)
+    if (next === null) continue
+    changed.set(j.id, next.job)
+    panels.push(...next.panels)
   }
+  // A bad or over-cap line is skipped: the last good panel stays.
+  if (panels.length > 0) await update($, panelsAtom, old => mergePanels(old ?? [], panels).panels).catch(() => undefined)
   // A job that ended while the reads ran keeps that end: the next pass reads the rest of its output.
   const kept = (now: Job, got: Job): Job =>
     now.endedAt == null ? got : { ...got, endedAt: now.endedAt, outcome: now.outcome === 'failed' ? 'failed' : (got.outcome ?? now.outcome) }

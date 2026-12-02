@@ -7,14 +7,21 @@ import { type Job } from '../types'
 
 const OUT = '/tmp/bjob0001.output'
 // A session with one background job; its output file is what the test writes. ASCII only, so a byte is a character.
-const boot = async ($: any, on: any) => {
+const boot = async ($: any, on: any, saved: Record<string, unknown> = {}) => {
   const clock = mock.clock(on, { now: 1_000_000 })
-  mock.store(on)
+  const store = new Map<string, unknown>(Object.entries(saved))
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => (store.set(e.key, JSON.parse(JSON.stringify(e.value))), { value: undefined }))
+  on('store.delete', (_: unknown, e: { key: string }) => (store.delete(e.key), { value: undefined }))
+  on('store.keys', () => ({ value: [...store.keys()] }))
   const file = { text: '' }
   const jobs = { value: [] as Job[] }
+  const panels = { value: [] as any[] }
   on('state.set', (_: unknown, e: { plugin: string; key: string; value: unknown }, next: any) => {
     const v = e.value as any
-    if (e.plugin === 'mission-status' && e.key === 'jobs') jobs.value = v !== null && typeof v === 'object' && !Array.isArray(v) && 'value' in v ? v.value : v
+    const plain = v !== null && typeof v === 'object' && !Array.isArray(v) && 'value' in v ? v.value : v
+    if (e.plugin === 'mission-status' && e.key === 'jobs') jobs.value = plain
+    if (e.plugin === 'mission-status' && e.key === 'panels') panels.value = plain
     return next(e)
   })
   on('tool.register', () => ({ value: {} }))
@@ -36,7 +43,7 @@ const boot = async ($: any, on: any) => {
   await clock.advance(5_000)
   await clock.settle()
   const row = () => watchRows({ jobs: jobs.value, helpers: [], agent: [], items: [], wakeups: [], at: 2_000_000 }).find(r => r.id === 'job-bjob0001')
-  return { clock, file, jobs, row }
+  return { clock, file, jobs, panels, row, store }
 }
 
 const ENDS: [string, ($: any) => Promise<unknown>][] = [
@@ -60,6 +67,157 @@ for (const [path, end] of ENDS)
     expect(w.row()?.outcome).toBe('hit')
     expect(w.row()?.endedAt).toBe(endedAt)
   })
+
+const PANE = {
+  plugin: 'mission-status',
+  component: 'Pane',
+  requestId: 'progress',
+  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
+
+test('a job\'s PANEL: line and an update entry with the same id change one panel; a bad line leaves it, and the job is no watch', async ($, on) => {
+  const w = await boot($, on)
+  const { panels } = w
+  const read = async () => {
+    await w.clock.advance(5_000)
+    await w.clock.settle()
+  }
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0, panels: [{ id: 'files', kind: 'counter', title: 'Files', value: 1, of: 9 }] })
+  w.file.text = 'PANEL: {"id":"files","value":4}\n'
+  await read()
+  expect(panels.value).toEqual([{ id: 'files', kind: 'counter', title: 'Files', stage: null, better: null, value: 4, of: 9, prev: 1 }])
+  const good = panels.value
+  // Not JSON, an unknown kind, a value that is no number, an entry over the size cap, and a new panel with no kind.
+  const bad = ['{"id":"files",', '{"id":"files","kind":"chart"}', '{"id":"files","value":"six"}', `{"id":"files","title":"${'x'.repeat(5000)}"}`, '{"id":"other"}', '7']
+  w.file.text += bad.map(x => `PANEL: ${x}\n`).join('')
+  await read()
+  expect(panels.value).toEqual(good)
+  // The list is full at 12: a script's thirteenth panel is skipped, and the agent's is refused with the reason.
+  w.file.text += Array.from({ length: 13 }, (_, k) => `PANEL: {"id":"p${k}","kind":"counter","value":${k}}\n`).join('')
+  await read()
+  expect(panels.value.length).toBe(12)
+  const refused = JSON.stringify(await send($, { goalLine: 'New', panels: [{ id: 'late', kind: 'counter', value: 1 }] }))
+  expect(refused).toMatch(/wrote nothing.*at most 12 panels/)
+  w.file.text += `PANEL: {"id":"p0","remove":true}\n[12:00] PANEL: {"id":"files","value":6}\n`
+  await read()
+  expect(panels.value.length).toBe(11)
+  expect([panels.value[0].value, panels.value[0].prev]).toEqual([6, 4])
+  // The same file is not read twice, and the job, whatever its command, is no watch.
+  await read()
+  expect(panels.value[0].prev).toBe(4)
+  expect(w.row()).toBeUndefined()
+  const loop = (extra: object) => watchRows({ jobs: [{ id: 'l', kind: 'shell', description: 'Feed', command: 'while true; do measure; sleep 5; done', at: 1, ...extra }], helpers: [], agent: [], items: [], wakeups: [], at: 2 }).length
+  expect([loop({}), loop({ feeds: true }), loop({ feeds: true, hits: 1 })]).toEqual([1, 0, 1])
+  // An entry of each kind with bad fields is refused.
+  const bads: [Record<string, unknown>, RegExp][] = [
+    [{}, /needs id/],
+    [{ id: 'x', kind: 'counter', title: 4 }, /title must be/],
+    [{ id: 'x', kind: 'counter', better: 'up' }, /better must be/],
+    [{ id: 'x', kind: 'progress', parts: [] }, /parts must be/],
+    [{ id: 'x', kind: 'progress', parts: [{ name: 'A', n: 1, m: 0 }] }, /m above 0/],
+    [{ id: 'x', kind: 'table', columns: [], rows: [] }, /columns must be/],
+    [{ id: 'x', kind: 'table', columns: ['A', 'a'], rows: [{ name: 'r', values: [1] }] }, /its own name/],
+    [{ id: 'x', kind: 'table', columns: ['A'], rows: [] }, /rows must be/],
+    [{ id: 'x', kind: 'table', columns: ['A'], rows: [{ name: 'r', values: [1, 2] }] }, /each row needs/],
+    [{ id: 'x', kind: 'table', columns: ['A'], rows: [{ name: 'r', values: [1] }], derived: { name: 'D', op: 'sum', from: 'A', to: 'A' } }, /derived needs/],
+    [{ id: 'x', kind: 'board', things: [] }, /things must be/],
+    [{ id: 'x', kind: 'board', things: [{ name: 'A', state: 'odd' }] }, /each state/],
+  ]
+  for (const [entry, re] of bads) expect(JSON.stringify(await send($, { panels: [entry] }))).toMatch(re)
+  expect(JSON.stringify(await send($, { panels: {} }))).toMatch(/panels must be a list/)
+  expect(panels.value.length).toBe(11)
+})
+
+test('a panel that names a stage holds it open until every value is measured, and the panels come back from the saved pane', async ($, on) => {
+  const slot = 'pane-test-session-0009'
+  const table = (id: string, stage: string | null) => ({ id, kind: 'table', title: id, stage, better: null, columns: ['Before', 'After'], rows: [{ name: 'A', values: [1, null] }], derived: null })
+  const saved = {
+    summary: { project: 'Saved', phases: ['Measure', 'Ship', 'Learn'], phase: 2, items: [], counts: [] },
+    tasks: [],
+    panels: [table('held', 'measure'), table('free', null), table('lost', 'No such stage')],
+  }
+  on('session.info', () => ({ value: { transcriptPath: '/x/test-session-0009.jsonl' } }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
+  const { store } = await boot($, on, { [slot]: saved })
+  const alts = async (ui: any) => (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The panels came back with the pane. Both passed stages have no work left: only the one a panel gates is held.
+  expect((await ui.findAll({ type: 'Button' })).some((x: any) => /Dashboard/.test(String(x.props?.label ?? '')))).toBe(true)
+  let seen = await alts(ui)
+  expect(seen).toContain('Measure: open')
+  expect(seen).toContain('Ship: done')
+  expect(seen.filter((a: string) => /^Gate/.test(a))).toEqual(['Gate: held measured'])
+  await ui.unmount()
+  // Every value measured: the gate is met and the stage is done. The change is saved.
+  await send($, { panels: [{ id: 'held', rows: [{ name: 'A', values: [1, 2] }] }] })
+  const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  seen = await alts(after)
+  expect(seen).toContain('Measure: done')
+  await after.unmount()
+  const kept = store.get(slot) as any
+  expect(kept.panels[0].rows[0].values).toEqual([1, 2])
+  expect(kept.panels.length).toBe(3)
+})
+
+test('the Dashboard tab shows each kind of panel with what the pane works out, and is gone with no panel', async ($, on) => {
+  await boot($, on)
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const tab = async () => (await ui.findAll({ type: 'Button' })).some((x: any) => /Dashboard/.test(String(x.props?.label ?? '')))
+  expect(await tab()).toBe(false)
+  await send($, {
+    panels: [
+      { id: 'count', kind: 'counter', title: 'Contacts', better: 'higher', value: 200, of: 1386 },
+      { id: 'move', kind: 'progress', title: 'Migration', parts: [{ name: 'Shard 1', n: 50, m: 50 }, { name: 'Shard 2', n: 9, m: 30 }, { name: 'Shard 3', m: 20 }] },
+      { id: 'cpu', kind: 'table', title: 'CPU', better: 'higher', columns: ['Before', 'After'], rows: [{ name: 'Indexer', values: [40, 15.5] }, { name: 'Sync', values: [10, 12] }], derived: { name: 'Saved', op: 'difference', from: 'After', to: 'Before' } },
+      { id: 'cost', kind: 'table', title: 'Cost', better: 'lower', columns: ['Old', 'New'], rows: [{ name: 'Night', values: [80, 60] }, { name: 'Zero', values: [0, 5] }, { name: 'Day', values: [20, null] }], derived: { name: 'Change', op: 'percent', from: 'Old', to: 'New' } },
+      { id: 'up', kind: 'board', title: 'Services', things: [{ name: 'Web', state: 'up' }, { name: 'Queue', state: 'degraded' }, { name: 'Mail', state: 'down' }, { name: 'Search' }] },
+    ],
+  })
+  await send($, { panels: [{ id: 'count', value: 257 }] })
+  expect(await tab()).toBe(true)
+  await ui.press({ key: 'tab-dashboard' })
+  const texts = async () => (await ui.findAll({ type: 'Text' })).map((x: any) => ({ text: String(x.text ?? ''), color: x.props?.color }))
+  const all = await texts()
+  const has = (text: string, color?: string) => expect(all.filter((x: any) => x.text === text && (color === undefined || x.color === color)).length).toBeGreaterThan(0)
+  // Counter.
+  has('257 of 1,386')
+  has('+57 from 200, better', 'success')
+  has('Measured 1 of 1')
+  // Progress bar: each part, the total over the measured parts, and the bars.
+  has('9 of 30 · 30%')
+  has('– of 20')
+  has('59 of 100 · 59%')
+  has('Measured 2 of 3')
+  const alts = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
+  expect(alts).toContain('Shard 2: 30%')
+  expect(alts).toContain('Total: 59%')
+  // Table: the derived column, its colors and the totals.
+  has('Saved')
+  has('+24.5 ✓', 'success')
+  has('-2 ✕', 'error')
+  has('27.5')
+  has('+22.5 ✓', 'success')
+  has('Measured 4 of 4')
+  // Percent: lower is better here; a zero base or a missing value gives no figure, and so no derived total.
+  has('-25% ✓', 'success')
+  has('Measured 5 of 6')
+  has('65')
+  expect(all.filter((x: any) => /%/.test(x.text) && / [✓✕]$/.test(x.text)).length).toBe(1)
+  // Status board.
+  has('Up', 'success')
+  has('Degraded', 'warning')
+  has('Down', 'error')
+  has('Not measured')
+  has('1 up · 1 degraded · 1 down')
+  has('Measured 3 of 4')
+  // The last panel goes, and the tab with it: Progress shows again.
+  await send($, { panels: ['count', 'move', 'cpu', 'cost', 'up'].map(id => ({ id, remove: true })) })
+  expect(await tab()).toBe(false)
+  expect((await texts()).some((x: any) => x.text === 'Build')).toBe(true)
+  await ui.unmount()
+})
 
 test('a watch line after a line longer than one 256 KiB read reaches the pane', async ($, on) => {
   const w = await boot($, on)

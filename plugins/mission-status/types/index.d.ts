@@ -1,4 +1,15 @@
-export type Count = { label: string; when?: string; n?: number; m?: number; text?: string; phase?: number; href?: string; hrefLabel?: string }
+// panel: the panel this gate comes from (panels.ts panelGates); the agent's own gates have none.
+export type Count = { label: string; when?: string; n?: number; m?: number; text?: string; phase?: number; href?: string; hrefLabel?: string; panel?: string }
+// A panel on the Dashboard tab: its raw values, as sent (panels.ts works out the rest). stage: the name of the stage it
+// gates. A null value is not measured.
+export type PanelKind = 'counter' | 'progress' | 'table' | 'board'
+export type PanelState = 'up' | 'degraded' | 'down'
+export type PanelPart = { name: string; n: number | null; m: number }
+export type PanelRow = { name: string; values: (number | null)[] }
+export type PanelThing = { name: string; state: PanelState | null }
+// to minus from, or that as a percent of from.
+export type PanelDerived = { name: string; op: 'difference' | 'percent'; from: string; to: string }
+export type Panel = { id: string; kind: PanelKind; title: string; stage: string | null; better: 'lower' | 'higher' | null; value?: number | null; of?: number | null; prev?: number | null; parts?: PanelPart[]; columns?: string[]; rows?: PanelRow[]; derived?: PanelDerived | null; things?: PanelThing[] }
 export type ItemStatus = 'done' | 'now' | 'next' | 'failed' | 'needs'
 // id: the agent's stable id for its item (from the name when the agent sends none). The task-list steps are the
 // pane's own items, kept apart in `tasks`: no agent write deletes them.
@@ -77,7 +88,9 @@ export type Runs = Record<string, { ms: number; from: number | null }>
 export type Wakeup = { reason: string; due: number; at: number }
 // A background job the session runs (a shell, a Monitor, a workflow): the app's helper list holds only subagents.
 export type WatchShape = 'until' | 'stream' | 'trend'
-export type Job = { id: string; kind: string; description: string; command?: string | null; at: number; path?: string | null; read?: number; shape?: WatchShape | null; hits?: number; last?: string | null; lastAt?: number | null; values?: number[]; progress?: string | null; endedAt?: number | null; outcome?: 'hit' | 'done' | 'failed' | null; drained?: boolean }
+export type Job = { id: string; kind: string; description: string; command?: string | null; at: number; path?: string | null; read?: number; shape?: WatchShape | null; hits?: number; last?: string | null; lastAt?: number | null; values?: number[]; progress?: string | null; endedAt?: number | null; outcome?: 'hit' | 'done' | 'failed' | null; drained?: boolean
+  // It printed a PANEL: line: it feeds the Dashboard, and is a watch only if it also prints watch lines.
+  feeds?: boolean }
 // A watch the agent reports through the update tool. job: the background job it names, so that job's row takes
 // this name and shape. status: running, hit (an until watch found what it waited for) or ended.
 export type AgentWatch = { id: string; name: string; shape?: WatchShape | null; status?: 'running' | 'hit' | 'ended'; hits?: number; last?: string | null; lastAt?: number | null; value?: number | null; values?: number[]; progress?: string | null; job?: string | null; at?: number; endedAt?: number | null }
@@ -105,6 +118,8 @@ declare module 'claude-code' {
       wakeups: Wakeup[]
       // Background jobs in flight (store.ts addJob, jobsAtTurnEnd, endJobs); the Watching strip shows them.
       jobs: Job[]
+      // The Dashboard tab's panels, from the update tool and from PANEL: lines (panels.ts).
+      panels: Panel[]
       // Ended watches the person opened again; every other ended watch shows folded to one line.
       watchOpen: string[]
       // Ended watches the person removed from the Watches tab; they no longer show.

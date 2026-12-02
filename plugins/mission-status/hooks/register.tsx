@@ -1,12 +1,13 @@
 import { askOpen, openPaneAuto } from './surface'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
-import type { Job, Summary, Task, Wakeup } from '../types'
+import type { Job, Panel, Summary, Task, Wakeup } from '../types'
 import { RULE, UPDATE_TOOL, applyGoal, goalOf, CAP_BYTES, applyPlan, applyUpdate, argsOf, bytesOf, checkUpdate, idOf, normalize, parentLoops, refusalOf, stepsStarted, PR_MAKERS, prRefsIn, prRefsInLines, branchesIn, unionRefs, byteLength, skillSteps, withSkillRunbook, TEMPLATES_KEY, asTemplates, templatesLine } from './model'
 import { paneSeen, poll } from './readers'
 import { CLOCK_MS, PANE, savedKey, dropSavedPane, keepSavedPane, TICK_MS, TITLE, afterToolCall, agentUpdated, addJob, applyWakeup, jobsAtTurnEnd, stopJob, atTurnEnd, noteSteps, noteTurnEnd, noteTurnStart, settle, heldReasons, noteEvent, tick, tickIfTimer } from './store'
 import { renderPane } from './view'
 import { applyNotifications } from './watches'
+import { mergePanels } from './panels'
 import { UPDATE_SCHEMA } from './update-schema'
 import { registerMetrics } from './metrics'
 import { registerOnboarding } from './onboarding'
@@ -24,6 +25,8 @@ const tasks = atom({ plugin: 'mission-status', key: 'tasks' } as const, [] as Ta
 const wakeups = atom({ plugin: 'mission-status', key: 'wakeups' } as const, [] as Wakeup[])
 // Background jobs in flight: the Watching strip shows them.
 const jobs = atom({ plugin: 'mission-status', key: 'jobs' } as const, [] as Job[])
+// The Dashboard tab's panels.
+const panels = atom({ plugin: 'mission-status', key: 'panels' } as const, [] as Panel[])
 // The live facts the state machine reads (store.ts declares the same keys).
 const turnOpen = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, false as boolean)
 // Background work (a shell job, a subagent, a workflow) still in flight when the last turn ended: the work goes on.
@@ -107,9 +110,11 @@ export async function restorePane($: EngineInterface): Promise<boolean> {
   if ((await read($, summary)) !== null) return false
   const key = await savedKey($)
   if (key === null) return false
-  const kept = (await $.store.get(key).catch(() => undefined)) as { summary?: Summary; tasks?: Task[]; prRefs?: unknown; prBranches?: unknown } | undefined
+  const kept = (await $.store.get(key).catch(() => undefined)) as { summary?: Summary; tasks?: Task[]; prRefs?: unknown; prBranches?: unknown; panels?: unknown } | undefined
   const back = normalize(kept?.summary ?? null)
   if (back === null) return false
+  // Before the summary, so no save of the restored state goes without them.
+  if (Array.isArray(kept?.panels)) await update($, panels, now => (now.length === 0 ? (kept?.panels as Panel[]) : now))
   await update($, summary, now => (now === null ? back : now))
   if (Array.isArray(kept?.tasks)) await update($, tasks, now => (now.length === 0 ? (kept?.tasks ?? []) : now))
   // The PRs tab keeps the pull requests the session made before the restart.
@@ -439,12 +444,14 @@ export const register: Register = on => {
     // Validation: a state that fails writes nothing, so the pane keeps the last good view; the errors go back to the agent.
     const before = normalize(await read($, summary))
     const personal = asTemplates(await $.store.get(TEMPLATES_KEY).catch(() => undefined))
+    // Panels are in a store of their own: checked here, so a bad one refuses the whole update.
+    const panelErrors = args.panels === undefined ? [] : mergePanels(await read($, panels), args.panels).errors
     const out = { errors: [] as string[] }
     const written = await update($, summary, stored => {
       const old = normalize(stored)
       // Checked inside the write, so the check sees a write that landed since the read above.
       const seen = old?.agentVersion ?? 0
-      out.errors = checkUpdate(args, old, seen, personal)
+      out.errors = [...checkUpdate(args, old, seen, personal), ...panelErrors]
       if (out.errors.length > 0) return stored
       const next = applyUpdate(old, args, at, personal)
       out.errors = parentLoops(next.items)
@@ -456,6 +463,14 @@ export const register: Register = on => {
       return next
     })
     if (out.errors.length > 0) return { deny: refusalOf(out.errors) }
+    // A script's panel that landed since the check can fill the list: the reply names what then did not fit.
+    let left = ''
+    if (args.panels !== undefined)
+      await update($, panels, old => {
+        const merged = mergePanels(old ?? [], args.panels)
+        left = merged.errors.length === 0 ? '' : ` Not shown: ${merged.errors.join('; ')}.`
+        return merged.panels
+      })
     // The stage list changed: each task step keeps its stage by name, else goes to the current stage.
     if (written !== null && before !== null && before.phases.join('|') !== written.phases.join('|')) {
       const names = before.phases
@@ -488,7 +503,7 @@ export const register: Register = on => {
     const pane = shown
       ? `The pane shows the new state (version ${version}).`
       : `The state is saved (version ${version}), but the pane did not open; the person opens it with /mission-status.`
-    return { result: `${pane}${saved}${held}` }
+    return { result: `${pane}${left}${saved}${held}` }
   })
 
   // A draw of the pane marks it open: git and GitHub are read only while it is.
