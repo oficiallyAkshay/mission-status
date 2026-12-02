@@ -161,6 +161,8 @@ export async function markTick($: EngineInterface): Promise<void> {
     if (await off($)) return
     const machine = await deriveNow($)
     if (machine === null) return
+    // A mark is as old as what its check read: an agent update sent while the model answers is the newer word.
+    const askedAt = await $.clock.now()
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return
     const calls = toolCalls(rows)
@@ -184,7 +186,7 @@ export async function markTick($: EngineInterface): Promise<void> {
       // A kept mark stays while the agent's item is open and the agent still gives it another status.
       for (const [id, m] of Object.entries(was.marks))
         if (machine.s.items.some(x => (x.id ?? idOf(x.name)) === id && x.status !== 'done' && x.status !== m.status)) marks[id] = m
-      for (const [id, status] of Object.entries(both.marks)) marks[id] = { status, at: now }
+      for (const [id, status] of Object.entries(both.marks)) marks[id] = { status, at: askedAt }
       return { marks, fails: 0 }
     })
     if ((st?.fails ?? 0) >= MAX_FAILS) stopped = true

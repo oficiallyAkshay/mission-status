@@ -25,7 +25,7 @@
 
 mission-status is a live progress pane for Claude Code in the Claude desktop app. It sits beside the chat and shows the goal, the stages, what done means for each stage, and where the work is right now.
 
-The pane has four levels: a **card** for each stage, **steps** inside a card, **sub-steps** under a step, and **sub-sub-steps** on one line under a sub-step (they pulse together when they run side by side). A step that waits on you shows an amber badge and "Needs you".
+The pane has four levels: a **card** for each stage, **steps** inside a card, **sub-steps** under a step, and **sub-sub-steps** on one line under a sub-step (they pulse together when they run side by side). A step that waits on you shows an amber badge and "Needs you", and one Needs you line at the top of every tab counts and names those steps; press a name to go to its step.
 
 <p align="center">👀<br><b>Read in a glance</b><br>The goal, the current stage and its gate show on one screen, so you never ask "where are we?" again.</p>
 

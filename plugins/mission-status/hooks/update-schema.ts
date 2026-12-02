@@ -37,7 +37,7 @@ export const UPDATE_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] =
       },
       repo: {
         type: ['string', 'null'],
-        description: "The repository folder the work is in, as an absolute path, when it is not the session's own folder. The Merge card reads git and pull requests there. null goes back to the session folder.",
+        description: "The repository folder the work is in, as an absolute path, when it is not the session's own folder. The pane reads git and pull requests there. null goes back to the session folder.",
       },
       runbooks: {
         type: 'array',

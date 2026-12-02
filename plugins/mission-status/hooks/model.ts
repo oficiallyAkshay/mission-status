@@ -464,6 +464,7 @@ export const RULE =
   'Panels are readouts of values (a tally, a migration, before and after, service health): send them as panels, or let a background script print PANEL: lines, and never as a watch, which waits for something, or an item, which is work. ' +
   'The pane has four levels: a card is one stage (phases); a step is an item in a card; a sub-step is an item under a step (its parent); ' +
   'sub-sub-steps are one line under a sub-step (its steps; stepsParallel when they run at the same time). ' +
+  'When you ask the person something or wait for their answer, mark that step needs, and mark it again when they answer. ' +
   'Give each step a stable id, and send small step changes as patch operations. Never name a step as its card: a step is work inside the card. ' +
   'When the work is in another repository than the session folder, send repo once. ' +
   'When an item has a pull request, send its number as the item\'s pr, so the pane shows its CI. ' +

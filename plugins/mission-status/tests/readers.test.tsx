@@ -1129,6 +1129,21 @@ test('the 5 s wait restarts with each tool call, and a turn end checks at once',
   expect(w.asks.length).toBe(1)
 })
 
+test('a mark is as old as its check: an agent update sent while the model answers stays the newer word', async ($, on) => {
+  let release = () => {}
+  const world: World = { replies: [DONE, DONE] }
+  const w = await boot($, on, world)
+  await w.check()
+  world.gate = new Promise<void>(r => (release = r))
+  await w.clock.advance(CONFIRM_MS)
+  expect(w.asks.length).toBe(2)
+  const askedAt = 1_000_000 + QUIET_MS + CONFIRM_MS
+  await w.clock.advance(30_000)
+  release()
+  await w.clock.settle()
+  expect((w.marks()?.marks.tests as { at?: number } | undefined)?.at).toBe(askedAt)
+})
+
 test('an agent update clears the marks for the items it sends', async ($, on) => {
   const w = await boot($, on, { replies: [DONE, DONE] })
   await w.check()

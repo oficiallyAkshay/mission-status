@@ -95,18 +95,25 @@ export const runs = atom({ plugin: 'mission-status', key: 'runs' } as const, {} 
 const headless = atom({ plugin: 'mission-status', key: 'headless' } as const, false as boolean)
 const marks = atom({ plugin: 'mission-status', key: 'marks' } as const, null as Marks | null)
 
-// The item that holds the running helpers: the last item in progress in the current stage, not one named as the stage.
-export function hostOf(s: NonNullable<Summary>, items: Item[]): string | null {
-  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-  const x = [...items].reverse().find(i => i.phase === s.phase && i.status === 'now' && !same(i.name, s.phases[s.phase] ?? ''))
-  return x === undefined ? null : itemKey(x)
+// The step a helper works on: the one item whose whole name, or whose id, its description holds. An id that is one
+// plain word (tests) is not read as an id, since any sentence may hold it. No match, or more than one: null.
+export function hostOf(items: Item[], description: string): Item | null {
+  const words = (text: string) => ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(' ')} `
+  const said = words(description)
+  const tokens = description.split(/[\s,;:.()[\]"'`]+/)
+  const hits = items.filter(x => {
+    const name = words(x.name)
+    const id = x.id ?? ''
+    return (name.trim().length >= 3 && said.includes(name)) || (/[^A-Za-z]/.test(id) && tokens.includes(id))
+  })
+  return hits.length === 1 ? (hits[0] as Item) : null
 }
 
 // The Dashboard tab's panels (panels.ts), saved with the pane.
 const panelsAtom = atom({ plugin: 'mission-status', key: 'panels' } as const, [] as Panel[])
 
 // Everything the machine reads, from the stores, and its derive. A panel that names a stage joins that stage's gates.
-export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Summary>; items: Item[]; watches: Item[]; panels: Panel[]; d: Derived; facts: Facts } | null> {
+export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Summary>; items: Item[]; watches: Item[]; panels: Panel[]; d: Derived; facts: Facts; hosts: Map<string, Item> } | null> {
   const stored = normalize(await read($, summary))
   if (stored === null) return null
   const panels = (await read($, panelsAtom)) ?? []
@@ -114,18 +121,25 @@ export async function deriveNow($: EngineInterface): Promise<{ s: NonNullable<Su
   const steps = (await read($, tasks)) ?? []
   const l = await read($, live)
   const m = await read($, marks).catch(() => null)
+  const helpers = (l?.helpers ?? []).filter(h => h.status === 'running')
   const base: Facts = {
     // A turn runs, or background work it started still runs: the work is live either way.
     turnOpen: (await read($, turnOpen)) === true || (await read($, background).catch(() => false)) === true,
     waiting: (await read($, waiting)) === true,
-    helpersRunning: (l?.helpers ?? []).some(h => h.status === 'running'),
-    hostKey: null,
+    helpersRunning: helpers.length > 0,
+    hostKeys: [],
     ci: (l as { ci?: Facts['ci'] } | null)?.ci ?? {},
     marks: m?.marks ?? {},
   }
   const { cards: items, watches } = mergeAll(s, steps, base)
-  const facts = { ...base, hostKey: hostOf(s, items) }
-  return { s, items, watches, panels, d: derive(s, items, facts), facts }
+  // Each running helper that names one step, by the helper's id.
+  const hosts = new Map<string, Item>()
+  for (const h of helpers) {
+    const x = hostOf(items, h.description)
+    if (x !== null) hosts.set(h.id, x)
+  }
+  const facts = { ...base, hostKeys: [...hosts.values()].map(itemKey) }
+  return { s, items, watches, panels, d: derive(s, items, facts), facts, hosts }
 }
 
 // The running time: a node that runs now has a start; a node that stopped adds its span. Idempotent: a second run at
@@ -228,9 +242,11 @@ export async function settle($: EngineInterface): Promise<boolean> {
     const t = await nowOf($)
     const running = new Set<string>()
     if (got !== null) {
-      for (const x of got.items) if (got.d.item(x) === 'running') running.add(itemKey(x))
+      // A node that shows needs over work that still runs keeps its time counting: only its badge is the wait's.
+      const busy = (x: Item): boolean => got.d.item(x) === 'running' || (got.d.item(x) === 'needs' && got.d.kids(x).some(busy))
+      for (const x of got.items) if (busy(x)) running.add(itemKey(x))
       got.s.phases.forEach((_, k) => {
-        if (got.d.stage(k) === 'running') running.add(stageKey(k))
+        if (got.d.stage(k) === 'running' || got.items.some(x => got.d.stageOf(x) === k && got.d.item(x) === 'running')) running.add(stageKey(k))
       })
     }
     const after = await update($, runs, old => settleRuns(old ?? {}, running, t))
@@ -259,7 +275,7 @@ export async function heldReasons($: EngineInterface): Promise<string> {
     const got = await deriveNow($)
     if (got === null) return ''
     const lines = got.items
-      .filter(x => x.status === 'done' && got.d.item(x) === 'open')
+      .filter(x => x.status === 'done' && x.marked !== true && ['open', 'needs'].includes(got.d.item(x)))
       .map(x => got.d.reason(itemKey(x)))
       .filter((r): r is string => r !== null)
     return lines.length === 0 ? '' : ` Shown as open, not done: ${lines.slice(0, 5).join('; ')}.`
