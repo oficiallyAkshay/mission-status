@@ -29,12 +29,12 @@ export const ONBOARDED_KEY = 'onboarded'
 // The onboarding shows once for each signed-in account. The store keeps a one-way hash of the account, never the
 // account itself, and nothing about it leaves this machine.
 export function accountHash(text: string): string {
-  let h = 0x811c9dc5
+  let hash = 0x811c9dc5
   for (let k = 0; k < text.length; k++) {
-    h ^= text.charCodeAt(k)
-    h = Math.imul(h, 0x01000193) >>> 0
+    hash ^= text.charCodeAt(k)
+    hash = Math.imul(hash, 0x01000193) >>> 0
   }
-  return h.toString(16).padStart(8, '0')
+  return hash.toString(16).padStart(8, '0')
 }
 
 async function onboardedKey($: EngineInterface): Promise<string> {

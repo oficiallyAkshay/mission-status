@@ -167,9 +167,9 @@ export function prRecordOf(ref: string, o: Record<string, unknown>, at: number):
 
 // A short key of a text, so a summary is made again only when the title or the description changes.
 export function keyOf(text: string): string {
-  let h = 5381
-  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
-  return (h >>> 0).toString(36)
+  let hash = 5381
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  return (hash >>> 0).toString(36)
 }
 
 // The summary until Haiku's is ready, and where the marker is off: the description's first two sentences, as plain

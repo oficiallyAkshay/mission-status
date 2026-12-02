@@ -188,8 +188,8 @@ export function watchRows(p: { jobs: Job[]; helpers: Helper[]; agent: AgentWatch
       due: null,
     })
   }
-  for (const h of p.helpers.filter(x => x.status === 'running'))
-    rows.push({ id: `helper-${h.id}`, name: h.description, source: 'helper', shape: null, kind: h.model, since: h.startTime, hits: 0, last: null, lastAt: null, values: [], progress: null, endedAt: null, outcome: null, due: null })
+  for (const helper of p.helpers.filter(x => x.status === 'running'))
+    rows.push({ id: `helper-${helper.id}`, name: helper.description, source: 'helper', shape: null, kind: helper.model, since: helper.startTime, hits: 0, last: null, lastAt: null, values: [], progress: null, endedAt: null, outcome: null, due: null })
   for (const w of p.agent.filter(x => x.job == null)) {
     const endedAt = w.status === 'hit' || w.status === 'ended' ? (w.endedAt ?? at) : null
     rows.push({ id: `agent-${w.id}`, name: w.name, source: 'agent', shape: w.shape ?? null, kind: null, since: w.at ?? at, hits: w.hits ?? 0, last: w.last ?? null, lastAt: w.lastAt ?? null, values: w.value != null ? [...(w.values ?? []), w.value].slice(-24) : (w.values ?? []), progress: w.progress ?? null, endedAt, outcome: w.status === 'hit' ? 'hit' : w.status === 'ended' ? 'done' : null, due: null })

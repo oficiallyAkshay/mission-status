@@ -72,7 +72,7 @@ The plugin checks this repository's latest release at start and every six hours,
 scripts/check.sh
 ```
 
-The script validates the plugin, type-checks it when `CC_TYPES` names the engine's `claude-code.d.ts`, and runs the tests.
+The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), runs the tests, and checks the site copy and the drawing code. It also checks that the version moved and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
 
 To see the pane while you work, copy the plugin into a session's mods folder with `scripts/sync-dev.sh <folder>`. The desktop app reloads it when the turn ends.
 
@@ -80,7 +80,7 @@ Before you change how the pane looks, read [what the desktop app does](../AGENTS
 
 ## Rules for a pull request
 
-- Raise `version` in `plugins/mission-status/.claude-plugin/plugin.json` when you change the plugin. CI fails otherwise, and each merged version becomes a release.
+- Raise `version` in `plugins/mission-status/.claude-plugin/plugin.json` when you change the plugin. A change to its tests alone needs no new version. CI fails otherwise, and each merged version becomes a release.
 - Add or change a test for each behaviour you change. The test must fail without your change.
 - Never weaken or skip a test to make CI pass.
 - Keep text plain: short sentences, active voice, no jargon.

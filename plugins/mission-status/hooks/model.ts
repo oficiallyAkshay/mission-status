@@ -441,8 +441,8 @@ export function age(from: number, to: number): string {
   const min = Math.floor(Math.max(0, to - from) / 60_000)
   if (min < 1) return 'now'
   if (min < 60) return `${min} min`
-  const h = Math.floor(min / 60)
-  return min % 60 === 0 ? `${h} h` : `${h} h ${min % 60} min`
+  const hours = Math.floor(min / 60)
+  return min % 60 === 0 ? `${hours} h` : `${hours} h ${min % 60} min`
 }
 
 // The pane reads helpers and this branch's pull requests itself.
