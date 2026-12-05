@@ -253,7 +253,7 @@ section.hero .missions button { color: rgba(255, 255, 255, .72); }
 
 /* Templates: a dark band; every mission is a row of live stage cards that cascade in. */
 
-@media (prefers-reduced-motion: reduce) { section.hero { animation: none; } }
+@media (prefers-reduced-motion: reduce) { section.hero { animation: none; } .missions button[data-key="agent"] .spark, .missions button[data-key="agent"] span { animation: none !important; } }
 .gs-inner .p-exit { background: rgba(22, 18, 40, .88); }
 .gs-inner .p-exit svg text { fill: #E6E2F2 !important; }
 
