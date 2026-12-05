@@ -343,7 +343,7 @@ section.hero .missions { display: flex; flex-wrap: wrap; gap: 8px; border: 0; }
 section.hero .missions button { padding: 11px 16px; margin: 0; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .22); background: rgba(255, 255, 255, .1); color: #fff; font: 650 15.5px var(--font); }
 section.hero .missions button:hover { background: rgba(255, 255, 255, .2); transform: translateY(-1px); }
 section.hero .missions button[aria-checked="true"] { background: #fff; color: #2A1660; border-color: #fff; }
-section.hero .missions button[data-key="agent"] { flex-basis: 100%; justify-content: center; padding: 13px 18px; border: 0; background: linear-gradient(100deg, #7B5CFF, #C86DD7 55%, #FF8FC0); box-shadow: 0 10px 30px rgba(123, 92, 255, .45); }
+section.hero .missions button[data-key="agent"] { flex-basis: 100%; justify-content: center; padding: 13px 18px; border: 0; background: linear-gradient(100deg, #6A45F0, #A63CB8 55%, #C2265F); box-shadow: 0 10px 30px rgba(123, 92, 255, .45); }
 section.hero .missions button[data-key="agent"] span { color: #fff; -webkit-text-fill-color: #fff; background: none; }
 section.hero .missions button[data-key="agent"] .spark { color: #fff; }
 section.hero .missions button[data-key="agent"][aria-checked="true"] { border-image: none; box-shadow: 0 0 0 3px #fff, 0 14px 40px rgba(200, 109, 215, .6); }
