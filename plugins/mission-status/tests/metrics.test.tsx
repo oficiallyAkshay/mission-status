@@ -235,7 +235,7 @@ test('session_real_work: sent at the 5th tool call, not before', async ($, on) =
   expect(named(w, 'session_real_work').length).toBe(1)
 })
 
-test('metricsSession: past real work a tool call writes nothing, unless the pane showed since the last write', async ($, on) => {
+test('metricsSession: past real work a tool call writes nothing; the send of pane_shown stores its flag', async ($, on) => {
   const w = await start($, on, { store: consented })
   const writes = () => w.state.filter(x => x.key === 'metricsSession')
   await work($, 5)
@@ -246,7 +246,7 @@ test('metricsSession: past real work a tool call writes nothing, unless the pane
   await tool($, 'mcp__mission-status__update', { project: 'P', stage: 'build', phase: 0 })
   const ui = await $.ui.mount({ plugin: 'mission-status', component: 'Pane', requestId: 'progress', surface: 'desktop', props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
   await ui.unmount()
-  await work($, 1)
+  await minute(w)
   expect((writes().at(-1)?.value as { paneSent?: boolean }).paneSent).toBe(true)
 })
 
@@ -359,6 +359,67 @@ test('render and pane_shown: each drawing of the pane is counted; a real-work se
   expect(named(w, 'pane_shown').length).toBe(1)
   const renders = named(w, 'render').reduce((n, x) => n + Number(x.properties.count), 0)
   expect(renders >= 2).toBe(true)
+})
+
+// pane_shown is a part of session_real_work: never sent twice, never sent without it.
+
+const PROGRESS = { plugin: 'mission-status', component: 'Pane', requestId: 'progress', surface: 'desktop', props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } } as const
+const draw = async ($: any) => {
+  const ui = await $.ui.mount(PROGRESS as never)
+  await ui.unmount()
+}
+const reload = ($: any) => $.session.start({ cwd: '/Users/someone/private-repo', surface: 'desktop', isInteractive: true })
+
+test('pane_shown: a reload after the send, with no tool call in between, sends no second one', async ($, on) => {
+  const w = await start($, on, { store: consented })
+  await work($, 5)
+  await minute(w)
+  await draw($)
+  await minute(w)
+  expect(named(w, 'pane_shown').length).toBe(1)
+  await reload($)
+  await draw($)
+  await minute(w)
+  expect(named(w, 'pane_shown').length).toBe(1)
+})
+
+test('pane_shown: a reload that drops the unsent session_real_work sends no pane_shown without it', async ($, on) => {
+  const w = await start($, on, { store: consented })
+  await work($, 5)
+  await reload($)
+  await draw($)
+  await minute(w)
+  expect(named(w, 'session_real_work').length).toBe(0)
+  expect(named(w, 'pane_shown').length).toBe(0)
+})
+
+test('pane_shown: not sent when the batch with session_real_work failed', async ($, on) => {
+  const w = await start($, on, { store: consented, fetch: 'fail' })
+  await work($, 5)
+  await minute(w)
+  await draw($)
+  await minute(w)
+  expect(named(w, 'session_real_work').length).toBe(1)
+  expect(named(w, 'pane_shown').length).toBe(0)
+})
+
+test('pane_shown: not sent when real work came before metrics could send', async ($, on) => {
+  const w = await start($, on)
+  await work($, 5)
+  await $.command.run({ command: 'pane-metrics', args: 'on' } as never)
+  await draw($)
+  await minute(w)
+  expect(named(w, 'session_real_work').length).toBe(0)
+  expect(named(w, 'pane_shown').length).toBe(0)
+})
+
+test('pane_shown: a session record stored before realWorkSent loads, and sends none it cannot pair', async ($, on) => {
+  on('state.get', { plugin: 'mission-status', key: 'metricsSession' }, () => ({ value: { value: { calls: 5, realWork: true }, version: 1 } }))
+  const w = await start($, on, { store: consented })
+  await draw($)
+  await minute(w)
+  expect(named(w, 'render').length).toBe(1)
+  expect(named(w, 'pane_shown').length).toBe(0)
 })
 
 test('render_error sends only a code from a fixed list', () => {
@@ -709,7 +770,7 @@ test('F28 metrics: pane_shown is kept as sent in the stored session', async ($, 
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 0 } as never)
   const ui = await $.ui.mount(PANE as never)
   await ui.unmount()
-  await work($, 1)
+  await w.clock.advance(FLUSH_MS + 1)
   const kept = w.state.filter(x => x.key === 'metricsSession').at(-1)?.value as { paneSent?: boolean } | undefined
   expect(kept?.paneSent).toBe(true)
 })
