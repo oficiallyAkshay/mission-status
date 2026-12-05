@@ -1,0 +1,18 @@
+{
+  "badge": "44 (7d) \u2022 46 (all-time)",
+  "last7": 44,
+  "last7_short": "44",
+  "metric": "views",
+  "repo": "oficiallyAkshay/mission-status",
+  "schema": 1,
+  "since": "2026-11-12",
+  "total": 46,
+  "total_short": "46",
+  "updated": "2026-12-05",
+  "window": {
+    "count": 46,
+    "days": 14,
+    "uniques": 32
+  },
+  "window_short": "46"
+}
