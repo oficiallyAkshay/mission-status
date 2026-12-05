@@ -33,7 +33,7 @@ A headless session (claude -p, an SDK host, a helper job) sends no event. The de
 | Event | When | Properties |
 |---|---|---|
 | `session_real_work` | Once per session, at the 5th tool call after the start | none |
-| `pane_shown` | Once per real-work session, the first time the pane is drawn | none |
+| `pane_shown` | At most once per real-work session whose pane was drawn, at the next send: in the same send as its `session_real_work`, or after that one was delivered. Not sent when `session_real_work` was not delivered | none |
 | `progress_ask` | For each prompt you type in a real-work session (prompts between the start and the 5th tool call are held, then sent). The prompt is sorted on your Mac by the word list below; only the answer leaves it | `progress`: `yes` or `no` |
 | `project_tracked` | When the agent names the pane's project, and each time it changes to another name, in a session | `project_id`: the project name, scrambled |
 | `pr_tracked` | The first time the pane reads each pull request in a session, known by its link, so pull requests with the same number in two repositories count once each (checked at each send) | `pr_id`: the pull request's link, scrambled |

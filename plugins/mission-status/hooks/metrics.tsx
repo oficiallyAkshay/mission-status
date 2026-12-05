@@ -191,7 +191,7 @@ export const SECRET_KEY = 'metricsSecret'
 
 // What one session counts. The counts that must outlive a reload (an auto-update mid-session) sit in $.state, in
 // metricsSession; the queue and the render count start over with the module.
-// paneSent: pane_shown is sent once per session, also across a reload.
+// paneSent: pane_shown is sent once per session, also across a reload. realWorkSent: session_real_work was delivered.
 type Stored = MetricsSession
 let session: Stored = { calls: 0, realWork: false }
 // The value last written to metricsSession: past real work, a tool call writes only when the session changed.
@@ -277,6 +277,14 @@ export async function flush($: EngineInterface): Promise<void> {
   await quiet(() => checkPrs($))
   if (renders > 0) await track($, 'render', { count: renders })
   renders = 0
+  // pane_shown is a part of session_real_work, never more: it is queued only here, beside that event or after it was
+  // delivered, so a lost or failed batch, or real work before metrics could send, never leaves a pane_shown alone.
+  // The flag is stored before the event can leave, so a reload sends no second one.
+  if (paneSeen && session.paneSent !== true && (session.realWorkSent === true || queue.some(q => q.event === 'session_real_work'))) {
+    session = { ...session, paneSent: true }
+    await save($)
+    await track($, 'pane_shown')
+  }
   if (queue.length === 0 || now - lastSend < FLUSH_MS) return
   if (!(await on_($))) {
     queue = []
@@ -286,9 +294,16 @@ export async function flush($: EngineInterface): Promise<void> {
   const batch = queue.map(q => ({ event: q.event, distinct_id: id, timestamp: q.timestamp, properties: { ...COMMON, ...q.properties } }))
   queue = []
   lastSend = now
-  await $.http
+  const delivered = await $.http
     .fetch(ENDPOINT, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ api_key: KEY, batch }) })
-    .catch(() => undefined)
+    .then(
+      r => r.ok,
+      () => false,
+    )
+  if (delivered && batch.some(x => x.event === 'session_real_work')) {
+    session = { ...session, realWorkSent: true }
+    await save($)
+  }
 }
 
 const yn = (b: boolean): 'yes' | 'no' => (b ? 'yes' : 'no')
@@ -296,7 +311,7 @@ const yn = (b: boolean): 'yes' | 'no' => (b ? 'yes' : 'no')
 // A reload (an auto-update mid-session) keeps the session's counts: they sit in metricsSession.
 async function startSession($: EngineInterface): Promise<void> {
   const kept = await read($, sessionAtom)
-  session = kept !== null ? { calls: kept.calls, realWork: kept.realWork, paneSent: kept.paneSent, project: kept.project ?? null, prs: kept.prs ?? [] } : { calls: 0, realWork: false }
+  session = kept !== null ? { calls: kept.calls, realWork: kept.realWork, paneSent: kept.paneSent, realWorkSent: kept.realWorkSent, project: kept.project ?? null, prs: kept.prs ?? [] } : { calls: 0, realWork: false }
   stored = kept !== null ? session : null
   if (kept === null) await save($)
 }
@@ -328,16 +343,12 @@ async function checkPrs($: EngineInterface): Promise<void> {
   for (const p of fresh) await track($, 'pr_tracked', { pr_id: await hashOf(secret, `pr\n${p.url}`) })
 }
 
-// The session reaches real work: it is counted, with the prompts sorted before it and the pane if it showed.
+// The session reaches real work: it is counted, with the prompts sorted before it.
 async function reachRealWork($: EngineInterface): Promise<void> {
   session = { ...session, realWork: true }
   await track($, 'session_real_work')
   for (const a of asks) await track($, 'progress_ask', { progress: yn(a) })
   asks = []
-  if (paneSeen && session.paneSent !== true) {
-    session = { ...session, paneSent: true }
-    await track($, 'pane_shown')
-  }
 }
 
 async function countCall($: EngineInterface): Promise<void> {
@@ -440,14 +451,10 @@ export function registerMetrics(on: On): void {
   // Outermost on the pane's drawing (registered before the pane's own hook): counts each drawing, and an error's kind.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const isCounted = await isStarted($).catch(() => false)
-    if (isCounted) renders += 1
-    if (isCounted && !paneSeen) {
+    // Drawing is pure and cannot write state: the next send queues pane_shown (flush).
+    if (isCounted) {
+      renders += 1
       paneSeen = true
-      if (session.realWork && session.paneSent !== true) {
-        session = { ...session, paneSent: true }
-        // Drawing is pure and cannot write state: the flag is stored with the next tool call's save.
-        void quiet(() => track($, 'pane_shown'))
-      }
     }
     try {
       return await next(e)
