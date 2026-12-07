@@ -270,6 +270,8 @@ bad "a file that cannot be read" "cannot read this file" 'export const f = () =>
 good "comment in braces, between entries, in a tag and before a statement" $'export const f = () => {\n  // before\n  const a = [\n    1, // one\n    /* two */ 2,\n  ]\n  return (\n    <Box // in a tag\n      w={1}>\n      {/* in braces */}\n      {\n        // a line in braces\n      }\n      <Text>see a://b it\'s</Text>\n    </Box>\n  )\n}'
 good "the name h as a property, a string, a call and a pattern" $'export const f = (o: { h: number }, n: number) => [o.h, { h: 1 }, "h", `h`, /h[/]\\//.test("//"), n / 2 / 3]\nexport const g = () => h(Box, null)\nexport const k = <T,>(a: Array<T>) => a.length < 2'
 if (cd "$HERE" && node scripts/check-drawing.mjs plugins/mission-status/hooks) > "$T/out" 2>&1 && grep -q "^[1-9][0-9]* files read, 0 faults" "$T/out"; then ok "drawing: the repository's own hooks pass"; else no "drawing: the repository's own hooks: $(cat "$T/out")"; fi
+# CI runs the drawing check in job checks, so a drawing fault cannot merge.
+awk '/^  checks:/{on=1;next} /^  [a-z]+:/{on=0} on' "$HERE/.github/workflows/ci.yml" | grep -qF "node scripts/check-drawing.mjs plugins/mission-status/hooks" && ok "ci.yml: job checks runs the drawing check" || no "ci.yml: job checks does not run the drawing check"
 mkdir "$T/empty"
 node "$HERE/scripts/check-drawing.mjs" "$T/empty" >/dev/null 2>&1 && no "drawing: an empty folder passes" || ok "drawing: an empty folder fails"
 
