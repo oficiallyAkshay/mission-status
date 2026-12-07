@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Helper, ItemCi, Job, Live, LiveRuns, Panel, PrRecord, Summary } from '../types'
 import { nowOf } from './store'
-import { byteLength } from './model'
+import { byteLength, unionRefs } from './model'
 import { mergePanels } from './panels'
 import { applyOutput, isWatchJob } from './watches'
 
@@ -348,7 +348,7 @@ async function prsOnce($: EngineInterface, force: boolean): Promise<void> {
     answered = mine.read === true
     const added = mine.refs.filter(r => !made.includes(r))
     if (added.length > 0) {
-      await update($, prRefsAtom, list => [...list, ...added.filter(r => !list.includes(r))].slice(-30))
+      await update($, prRefsAtom, list => unionRefs(list, added))
       made = [...made, ...added]
     }
     if (mine.fail !== 'limited' && mine.fail !== 'missing') runsRead = readRuns($, runs)
