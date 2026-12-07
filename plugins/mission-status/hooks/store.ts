@@ -397,6 +397,9 @@ export async function afterToolCall($: EngineInterface): Promise<string | null> 
   const stored = await read($, summary)
   if (stored === null || (await read($, headless))) return null
   const at = await nowOf($)
+  // Read before the record changes: where the marker runs the reminder is dropped, so it is never opened and never
+  // counted as ignored.
+  const quiet = await markerRuns($)
   // What the committed run of the updater decided (update may run it again on a write race).
   const out = { line: null as string | null }
   const f = await update($, fresh, raw => {
@@ -410,8 +413,8 @@ export async function afterToolCall($: EngineInterface): Promise<string | null> 
     if (at - x.windowFrom >= REMIND_MS || x.steps >= STALE_STEPS) {
       // A reminder still open when the next one falls due was ignored.
       if (x.outstanding >= 0) x = ignore(x)
-      out.line = REMINDER
-      return { ...x, stale: true, windowFrom: at, steps: 0, outstanding: 0 }
+      out.line = quiet ? null : REMINDER
+      return { ...x, stale: true, windowFrom: at, steps: 0, outstanding: quiet ? -1 : 0 }
     }
     // Every 2 minutes with no agent update, a short check names the items still in progress.
     const last = Math.max(x.lastAgentAt ?? 0, x.checkAt ?? 0)
@@ -424,8 +427,7 @@ export async function afterToolCall($: EngineInterface): Promise<string | null> 
   })
   await markOutOfDate($, f)
   // Where the marker keeps the steps current, the pane asks the agent for nothing more than its first state.
-  if (out.line !== null && (await markerRuns($))) return null
-  return out.line
+  return quiet ? null : out.line
 }
 
 // A task-list call started this many steps: they count toward the stale window.
@@ -438,6 +440,8 @@ export async function noteSteps($: EngineInterface, started: number): Promise<vo
 export async function atTurnEnd($: EngineInterface, isHeldAlready: boolean): Promise<string | null> {
   const at = await nowOf($)
   const shown = (await read($, summary)) !== null
+  // Read before the record changes: a hold the marker drops opens no reminder, so it is never counted as ignored.
+  const quiet = await markerRuns($)
   const out = { hold: null as string | null }
   const f = await update($, fresh, raw => {
     let x: Fresh = { ...FRESH0, ...raw }
@@ -447,7 +451,7 @@ export async function atTurnEnd($: EngineInterface, isHeldAlready: boolean): Pro
     const due = shown && (at - x.windowFrom >= REMIND_MS || x.steps >= STALE_STEPS)
     if ((x.stale || due) && !x.held && !isHeldAlready) {
       out.hold = HOLD_TEXT
-      return { ...x, stale: true, held: true, outstanding: 0, windowFrom: at, steps: 0, turnCalls: 0, turnUpdated: false }
+      return { ...x, stale: true, held: true, outstanding: quiet ? -1 : 0, windowFrom: at, steps: 0, turnCalls: 0, turnUpdated: false }
     }
     // A turn that ran tool calls and sent no update is held once, so the pane moves at every turn.
     if (shown && !isHeldAlready && (x.turnCalls ?? 0) > 0 && x.turnUpdated !== true) {
@@ -458,8 +462,7 @@ export async function atTurnEnd($: EngineInterface, isHeldAlready: boolean): Pro
   })
   await markOutOfDate($, f)
   // Where the marker keeps the steps current, a turn's end is never held for an update.
-  if (out.hold !== null && (await markerRuns($))) return null
-  return out.hold
+  return quiet ? null : out.hold
 }
 
 // The stale window counts time at work, not the person's time between turns: a turn end marks the time, and the
