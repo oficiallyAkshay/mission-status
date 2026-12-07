@@ -45,9 +45,13 @@ export async function setAutoUpdate($: EngineInterface, isOn: boolean): Promise<
 
 // The person presses Update now on a release that waits: it installs once, as an auto-update would.
 export async function updateNow($: EngineInterface): Promise<void> {
-  const s = await read($, updateState)
-  if (s?.phase !== 'available' || s.version === null) return
-  await set($, x => ({ ...base(x), phase: 'pending' }))
+  // One step that reads and marks: of two quick presses, only the one that finds the release still waiting goes on.
+  let isMine = false
+  await set($, x => {
+    isMine = x?.phase === 'available' && x.version !== null
+    return isMine ? { ...base(x), phase: 'pending' } : x
+  })
+  if (!isMine) return
   isDue = true
   await installUpdate($)
 }
@@ -191,11 +195,12 @@ async function fail($: EngineInterface, version: string | null) {
 // Installs the pending release: the marketplace first (without it `plugin update` finds nothing new), then the plugin.
 export async function installUpdate($: EngineInterface): Promise<void> {
   if (isInTurn || isRunning || !isDue) return
-  const s = await read($, updateState)
-  if (!s?.version || (s.phase !== 'pending' && s.phase !== 'failed')) return
-  const me = await (install ??= readInstall($))
-  if (!me.market) return
+  // Claimed before the first await, so a second call (a double press) that starts while these reads run stops above.
   isRunning = true
+  const s = await read($, updateState).catch(() => null)
+  if (!s?.version || (s.phase !== 'pending' && s.phase !== 'failed')) return void (isRunning = false)
+  const me = await (install ??= readInstall($)).catch(() => null)
+  if (!me?.market) return void (isRunning = false)
   isDue = false
   const target = s.version
   try {

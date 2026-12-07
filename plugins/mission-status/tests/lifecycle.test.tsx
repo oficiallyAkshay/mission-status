@@ -669,6 +669,54 @@ test('auto-update off: a newer release waits, installs nothing and says it is av
   expect(updateText(s, 0)).toBe('Version 1.2.0 is available.')
 })
 
+test('a double press of Update now runs one install, not two', async ($, on) => {
+  // The button sits in the header, which shows once Mission status runs.
+  on('tool.call', () => ({ result: 'ok' }))
+  on('session.info', () => ({ value: { transcriptPath: '/x/projects/p/s.jsonl' } }))
+  on('session.messages', () => ({ value: [] }))
+  on('theme.set', () => ({ value: { isDrawn: true, requestId: 'b' } }))
+  // The race: the two presses both find the release that waits. Then the first read of the update state after it is
+  // marked pending is slow, so the other press arrives while that read runs.
+  let phase: string | undefined
+  on('state.set', { plugin: 'mission-status' }, async (_: unknown, e: { key: string; value: { phase?: string } | null }, next: any) => {
+    if (e.key === 'updateState') phase = e.value?.phase
+    return next(e)
+  })
+  let step: 'off' | 'presses' | 'armed' | 'held' = 'off'
+  let waiting: (() => void)[] = []
+  on('state.get', { plugin: 'mission-status', key: 'updateState' }, async (_: unknown, e: unknown, next: any) => {
+    if (step === 'presses' || (step === 'armed' && phase === 'pending')) {
+      if (step === 'armed') step = 'held'
+      await new Promise<void>(r => waiting.push(r))
+    }
+    return next(e)
+  })
+  const { world, clock, state } = await setup($, on, { store: { autoUpdate: false } })
+  expect((await state())?.phase).toBe('available')
+  await $.command.run({ command: 'mission-status', args: '' } as never)
+  await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Build it', status: 'in_progress' }] } as never)
+  const ui = await $.ui.mount({
+    plugin: 'mission-status',
+    component: 'Pane',
+    requestId: 'progress',
+    surface: 'desktop',
+    props: { title: 'Progress', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  })
+  expect(await ui.find({ type: 'Button', key: 'update-now' })).toBeTruthy()
+  step = 'presses'
+  await ui.press({ key: 'update-now' })
+  await ui.press({ key: 'update-now' })
+  step = 'armed'
+  for (const r of waiting.splice(0)) r()
+  await new Promise(r => setTimeout(r, 100))
+  step = 'off'
+  for (const r of waiting.splice(0)) r()
+  await clock.settle()
+  await ui.unmount()
+  expect(world.runs.map(a => a.slice(1).join(' '))).toEqual(['plugin marketplace update pub', 'plugin update mission-status@pub --json'])
+  expect(world.commands.filter(c => c === 'reload-plugins')).toEqual(['reload-plugins'])
+})
+
 test('the same release installs nothing', async ($, on) => {
   const { world, state } = await setup($, on, { release: 'v1.1.0' })
   expect(world.http.length).toBe(1)
@@ -783,6 +831,35 @@ test('never during a turn: a release found mid-turn installs only after the turn
   await clock.settle()
   expect(world.runs.length).toBe(2)
   expect(world.commands).toEqual(['reload-plugins'])
+})
+
+test('a second install call while the first one reads the state runs no second install', async ($, on) => {
+  // After a turn ends, the 1st read of the update state is the check after the turn and the 2nd is the install's own.
+  // The 2nd answer comes late, so another turn ends and calls the install while the first call is still reading.
+  let reads = -1
+  let release = () => {}
+  on('state.get', { plugin: 'mission-status', key: 'updateState' }, async (_: unknown, e: unknown, next: any) => {
+    const r = await next(e)
+    if (reads >= 0 && ++reads === 2) await new Promise<void>(go => (release = go))
+    return r
+  })
+  const { world, clock, state } = await setup($, on, { release: 'v1.1.0' })
+  await turnStart($)
+  world.release = 'v1.2.0'
+  await clock.advance(6 * HOUR)
+  expect((await state())?.phase).toBe('pending')
+  reads = 0
+  await turnEnd($)
+  await clock.settle()
+  for (let i = 0; i < 100 && reads < 2; i++) await new Promise(r => setTimeout(r, 2))
+  expect(reads).toBe(2)
+  await turnStart($)
+  await turnEnd($)
+  await clock.settle()
+  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 2))
+  release()
+  await clock.settle()
+  expect(world.runs.map(a => a.slice(1).join(' '))).toEqual(['plugin marketplace update pub', 'plugin update mission-status@pub --json'])
 })
 
 test('release tags: v1.2.0, 1.2.0 and mission-status-v1.2.0 count; drafts, pre-releases and other tags do not', () => {
