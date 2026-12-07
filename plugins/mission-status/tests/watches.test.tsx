@@ -7,7 +7,7 @@ import { type Job } from '../types'
 
 const OUT = '/tmp/bjob0001.output'
 // A session with one background job; its output file is what the test writes. ASCII only, so a byte is a character.
-const boot = async ($: any, on: any, saved: Record<string, unknown> = {}) => {
+const boot = async ($: any, on: any, saved: Record<string, unknown> = {}, command = 'make build', live: unknown = undefined) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   const store = new Map<string, unknown>(Object.entries(saved))
   on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
@@ -17,11 +17,15 @@ const boot = async ($: any, on: any, saved: Record<string, unknown> = {}) => {
   const file = { text: '' }
   const jobs = { value: [] as Job[] }
   const panels = { value: [] as any[] }
+  // Each write of the pane's clock is one redraw.
+  const ticks = { n: 0 }
+  if (live !== undefined) on('state.get', { plugin: 'mission-status', key: 'live' }, () => ({ value: { value: { shape: 'live', value: live }, version: 1 } }))
   on('state.set', (_: unknown, e: { plugin: string; key: string; value: unknown }, next: any) => {
     const v = e.value as any
     const plain = v !== null && typeof v === 'object' && !Array.isArray(v) && 'value' in v ? v.value : v
     if (e.plugin === 'mission-status' && e.key === 'jobs') jobs.value = plain
     if (e.plugin === 'mission-status' && e.key === 'panels') panels.value = plain
+    if (e.plugin === 'mission-status' && e.key === 'now') ticks.n++
     return next(e)
   })
   on('tool.register', () => ({ value: {} }))
@@ -39,12 +43,12 @@ const boot = async ($: any, on: any, saved: Record<string, unknown> = {}) => {
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'mission-status', args: '' } as never)
-  await $.tool.call({ tool: 'Bash', command: 'make build', description: 'Build', run_in_background: true } as never)
+  await $.tool.call({ tool: 'Bash', command, description: 'Build', run_in_background: true } as never)
   // The first poll finds the file empty.
   await clock.advance(5_000)
   await clock.settle()
   const row = () => watchRows({ jobs: jobs.value, helpers: [], agent: [], items: [], wakeups: [], at: 2_000_000 }).find(r => r.id === 'job-bjob0001')
-  return { clock, file, jobs, panels, row, store }
+  return { clock, file, jobs, panels, row, store, ticks }
 }
 
 const ENDS: [string, ($: any) => Promise<unknown>][] = [
@@ -76,6 +80,53 @@ const PANE = {
   props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
 const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
+
+// The pane's clock moves only for a time it shows: a running watch's age, or a CI time GitHub still reads.
+// Every stage is done, so no stage timer runs and its 1 s clock stays out of the counts.
+const QUIET = { project: 'P', stage: 'done', phase: 2, phases: ['Build', 'Ship'] }
+test('a background job that is no watch never redraws the pane', async ($, on) => {
+  const work = await boot($, on)
+  await send($, QUIET)
+  await work.clock.settle()
+  const before = work.ticks.n
+  await work.clock.advance(30_000)
+  await work.clock.settle()
+  expect(work.ticks.n).toBe(before)
+})
+test('a running watch moves the pane clock on the 5 s read', async ($, on) => {
+  const w = await boot($, on, {}, 'until gh pr checks 1; do sleep 30; done')
+  await send($, QUIET)
+  await w.clock.settle()
+  const before = w.ticks.n
+  await w.clock.advance(30_000)
+  await w.clock.settle()
+  expect(w.ticks.n).toBeGreaterThan(before)
+})
+const CI_LIVE = (prsUnread: boolean) => ({
+  helpers: [],
+  prsUnread,
+  prsReadAt: 900_000,
+  prRecords: { 'o/r#1': { ref: 'o/r#1', number: 1, title: 'T', url: 'https://github.com/o/r/pull/1', state: 'open', ci: 'running', ciStart: 900_000, branch: 'b', mergedAt: null, at: 900_000 } },
+})
+test('a CI record GitHub no longer reads does not tick the 1 s clock', async ($, on) => {
+  const stale = await boot($, on, {}, 'make build', CI_LIVE(true))
+  await send($, QUIET)
+  await stale.clock.settle()
+  const before = stale.ticks.n
+  await stale.clock.advance(10_000)
+  await stale.clock.settle()
+  expect(stale.ticks.n).toBe(before)
+})
+test('a CI record GitHub reads ticks the 1 s clock', async ($, on) => {
+  const read = await boot($, on, {}, 'make build', CI_LIVE(false))
+  await send($, QUIET)
+  await read.clock.settle()
+  const before = read.ticks.n
+  await read.clock.advance(10_000)
+  await read.clock.settle()
+  expect(read.ticks.n).toBeGreaterThanOrEqual(before + 5)
+})
+
 
 test('a job\'s PANEL: line and an update entry with the same id change one panel; a bad line leaves it, and the job is no watch', async ($, on) => {
   const w = await boot($, on)
