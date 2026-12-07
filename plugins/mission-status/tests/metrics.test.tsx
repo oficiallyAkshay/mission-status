@@ -141,6 +141,19 @@ test('the desktop app: a session it starts as not interactive and then attaches 
   expect(w.state.filter(x => x.key === 'headless').at(-1)?.value).toBe(false)
 })
 
+test('the session end sends the queue, even within a minute of the last send', async ($, on) => {
+  on('session.end', (_: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  const w = await start($, on, { store: consented })
+  await work($, 5)
+  await minute(w)
+  expect(w.bodies.length).toBe(1)
+  // A late event, queued less than a minute after that send.
+  await prompt($, 'status?')
+  await $.session.end({ reason: 'other', sessionId: SESSION_ID } as never)
+  expect(w.bodies.length).toBe(2)
+  expect(w.bodies[1]?.batch.length).toBeGreaterThan(0)
+})
+
 test('notice: after the notice, consent no sends nothing', async ($, on) => {
   const w = await start($, on, { store: { [CONSENT_KEY]: 'no', [NOTICE_KEY]: true } })
   await work($, 8)

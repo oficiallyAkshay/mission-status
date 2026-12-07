@@ -272,7 +272,8 @@ async function installId($: EngineInterface): Promise<string> {
 }
 
 // Sends the queue as one batch, at most once a minute. A failure drops the batch; nothing waits on it.
-export async function flush($: EngineInterface): Promise<void> {
+// The last send, at the session end, skips the one-minute limit: nothing comes after it to send what it leaves.
+export async function flush($: EngineInterface, last = false): Promise<void> {
   const now = await $.clock.now()
   await quiet(() => checkPrs($))
   if (renders > 0) await track($, 'render', { count: renders })
@@ -285,7 +286,7 @@ export async function flush($: EngineInterface): Promise<void> {
     await save($)
     await track($, 'pane_shown')
   }
-  if (queue.length === 0 || now - lastSend < FLUSH_MS) return
+  if (queue.length === 0 || (!last && now - lastSend < FLUSH_MS)) return
   if (!(await on_($))) {
     queue = []
     return
@@ -488,7 +489,7 @@ export function registerMetrics(on: On): void {
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
   on('session.end', async ($, e, next) => {
-    await quiet(() => flush($))
+    await quiet(() => flush($, true))
     return next(e)
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
