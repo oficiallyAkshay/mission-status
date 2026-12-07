@@ -58,6 +58,11 @@ jobs:
           node site/build.mjs
           git diff --exit-code -- site/vendor/bars.js || { echo "site/vendor/bars.js is stale: run node site/build.mjs" >&2; exit 1; }
 
+      # A parameter or local named `h` hides the JSX factory, and a code comment
+      # between layout tags draws as text. Neither fails a plugin test.
+      - name: drawing code
+        run: node scripts/check-drawing.mjs plugins/mission-status/hooks
+
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
