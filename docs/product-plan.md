@@ -88,7 +88,7 @@ Status words and items update as small patches. Tests measure the tokens of each
 | Health | Render errors per 1,000 renders. Events: `render` (count), `render_error` (code) | under 1 |
 
 ## Done when
-A fresh Mac installs it from the public marketplace with one command; every session the person starts shows the pane; all ten templates render in the owner's app (the nine type blocks and subsessions are not built) and pass his look check; a bad state keeps the last good view; one live test each passes for auto-update (an older install updates to a new release by itself and keeps its state), the compaction rule, the stale reminder, the held turn end, the start by the person, a crashed child (shows Stopped) and a cloud child (shows "state not available here"), with results reported as counts; an unknown app version falls back to plain text with a clear message; tests and a front-end review pass; the owner approves the public release.
+A fresh Mac installs it from the public marketplace with one command; every session the person starts shows the pane; all ten templates render in the owner's app (the nine type blocks and subsessions are not built) and pass his look check; a bad state keeps the last good view; one live test each passes for auto-update (an older install updates to a new release by itself and keeps its state), the compaction rule, the stale reminder, the held turn end and the start by the person, with results reported as counts; an unknown app version falls back to plain text with a clear message; tests and a front-end review pass; the owner approves the public release.
 
 ## Order
 Schema and triggers -> (types, subsessions, metrics, onboarding) in parallel -> (core polish, Merge card cases, light theme) in parallel -> packaging -> release checks. The name, brand and site run in their own session.
@@ -98,6 +98,3 @@ Schema and triggers -> (types, subsessions, metrics, onboarding) in parallel -> 
 - The look depends on this desktop app build; older builds fall back to plain text.
 - The agent may not update; covered by the triggers above.
 - A shared store between sessions is local to one machine; cloud subsessions show as "state not available here". Only the person's own account can read the store; it never sits in a repository folder; entries of sessions that ended more than 7 days ago are deleted.
-
-## Open decision for the owner
-The name.

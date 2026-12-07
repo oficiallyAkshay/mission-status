@@ -21,7 +21,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 
 | Fact | Source |
 |---|---|
-| An `Svg` with an empty or blank `alt` is dropped. | Test `desktop forms: an empty description, ...` in `tests/pane.test.tsx` |
+| An `Svg` with an empty or blank `alt` is dropped. | Test `desktop forms: an empty description, ...` in `plugins/mission-status/tests/pane.test.tsx` |
 | A drawing whose source has a fixed pixel width is stretched to its column, so a badge turns oval. Give the drawing the same `width` in pixels. `alignItems="stretch"` on a box is fine. | Commit 7bf9e4c; tests `desktop forms: ...` and `badges and trunk lines draw at a fixed 16 px width, ...` |
 | A tall drawing (more than 100 px) grows its row. Put it out of the flow, in a box with `overflow="hidden"`. | Commit a50c493, reverted by 4b8f429; comment on `Trunk` in `hooks/blocks.tsx`; test `desktop forms: ...` |
 | The scroll range is measured in text rows, and a drawing can be taller than its rows. Scroll a long pane to its end. | Desktop observation, 2026-11-24 (commit 4f194b5); the bottom space it added was removed the same day, as the pane then scrolled to its end (commit 72c6267) |

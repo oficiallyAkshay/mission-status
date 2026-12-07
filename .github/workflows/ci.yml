@@ -63,9 +63,9 @@ jobs:
       - name: drawing code
         run: node scripts/check-drawing.mjs plugins/mission-status/hooks
 
-      # The FAQ copy for search engines must say what readers see.
-      - name: site copy tests
-        run: node --test tests/site.test.mjs
+      # The FAQ copy for search engines must say what readers see, and the docs state only true things.
+      - name: site copy and docs tests
+        run: node --test tests/site.test.mjs tests/docs.test.mjs
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
