@@ -4,7 +4,7 @@ import type { Helper, ItemCi, Job, Live, LiveRuns, Panel, PrRecord, Summary } fr
 import { nowOf } from './store'
 import { byteLength } from './model'
 import { mergePanels } from './panels'
-import { applyOutput } from './watches'
+import { applyOutput, isWatchJob } from './watches'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
 const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Live | null, { shape: 'live' })
@@ -564,8 +564,17 @@ async function readJobs($: EngineInterface): Promise<void> {
     now.endedAt == null ? got : { ...got, endedAt: now.endedAt, outcome: now.outcome === 'failed' ? 'failed' : (got.outcome ?? now.outcome) }
   if (changed.size > 0) await update($, jobs, now => (now ?? []).map(j => { const got = changed.get(j.id); return got === undefined ? j : kept(j, got) })).catch(() => undefined)
   // A running watch's time moves on this 5 s read, not on the 1 s clock: a 1 s redraw while a watch runs would
-  // rebuild every spinner each second.
-  else await update($, nowAtom, () => Date.now()).catch(() => undefined)
+  // rebuild every spinner each second. A job that is no watch shows no time, so it redraws nothing.
+  else if (await watchRuns($, due)) await update($, nowAtom, () => Date.now()).catch(() => undefined)
+}
+
+// A running job among these is a watch the pane shows (a job the agent named in its update counts).
+async function watchRuns($: EngineInterface, list: Job[]): Promise<boolean> {
+  const running = list.filter(j => j.endedAt == null)
+  if (running.length === 0) return false
+  const sum = await read($, summaryAtom).catch(() => null)
+  const named = new Set((sum?.watches ?? []).map(w => w.job).filter((x): x is string => typeof x === 'string'))
+  return running.some(j => isWatchJob(j, named.has(j.id)))
 }
 
 async function pollOnce($: EngineInterface): Promise<void> {
