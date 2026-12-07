@@ -504,7 +504,7 @@ export const register: Register = on => {
     return { text: isOpen ? 'The Mission status pane is open.' : NOT_OPEN, ...(tell === null ? {} : { context: [tell] }) }
   })
 
-  on('tool.call', { tool: 'mcp__mission-status__update' }, async ($, e) => {
+  on('tool.call', { tool: UPDATE_TOOL }, async ($, e) => {
     const args = argsOf(e as unknown as Record<string, unknown>)
     const at = Date.now()
     // Validation: a state that fails writes nothing, so the pane keeps the last good view; the errors go back to the agent.

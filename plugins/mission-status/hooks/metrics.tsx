@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 import type { Fresh, Live, MetricsSession, Summary, Task, PrRecord } from '../types'
-import { AUTO_PROJECT, STALE_STEPS } from './model'
+import { AUTO_PROJECT, STALE_STEPS, UPDATE_TOOL } from './model'
 import { FRESH0, PANE } from './store'
 
 // Anonymous metrics, sent only after consent. What is sent, field by field, is in docs/telemetry.md; keep the two in step.
@@ -18,8 +18,6 @@ export const SCHEMA_VERSION = 2
 export const REAL_WORK_CALLS = 5 // a real-work session has 5 or more tool calls
 export const FLUSH_MS = 60_000 // at most one request a minute
 export const MAX_QUEUE = 200 // a full queue drops new events, never blocks
-
-const UPDATE_TOOL = 'mcp__mission-status__update'
 
 // The fixed, published word list that sorts a prompt as a progress question. Each entry matches whole words, on the
 // prompt in lower case with punctuation removed. Only yes or no leaves the device.
