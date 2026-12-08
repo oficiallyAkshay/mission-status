@@ -238,6 +238,14 @@ check; expect "check: a change to tests alone passes" zero "version check passed
 echo 'export const a = 1' > "$P/hooks/a.ts"; commit "tests and hooks"
 version; expect "check-version: tests and other files with no new version fail" fail "raise \"version\""
 reset
+# Every plugin folder is checked, not only the first: a second plugin is new once, then needs its own new version.
+Q="$S/plugins/other"; mkdir -p "$Q/.claude-plugin"; echo '{ "version": "0.1.0" }' > "$Q/.claude-plugin/plugin.json"; commit "a second plugin"
+version; expect "check-version: a new plugin passes" zero "plugins/other is new at 0.1.0"
+NEW=$(git -C "$S" rev-parse HEAD)
+echo 'export const a = 1' > "$Q/a.ts"; commit "second plugin changed"
+(cd "$S" && bash scripts/check-version.sh "$NEW" HEAD) > "$T/out" 2>&1; RC=$?
+expect "check-version: a second plugin changed with no new version fails" fail "plugins/other changed but its version is still 0.1.0"
+reset
 grep -q "^#.*test-only change is not a release" "$HERE/scripts/check-version.sh" && ok "check-version header: a test-only change is not a release" || no "check-version header does not say it"
 grep "git diff --quiet" "$HERE/.github/workflows/release.yml" | grep -qF "':(exclude)plugins/mission-status/tests'" && ok "release.yml leaves the tests folder out" || no "release.yml compares the tests folder"
 

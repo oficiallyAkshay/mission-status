@@ -728,6 +728,25 @@ test('a pane the person closed stays closed through agent updates, and /mission-
   expect(closed.value).toBe(false)
 })
 
+test('while the live view shows this session, agent updates do not open the pane, and /mission-status still does', async ($, on) => {
+  const opened: string[] = []
+  const live = { on: false }
+  on('ui.open', { id: 'progress' }, (_: unknown, e: { id: string }) => (opened.push(e.id), { value: { isPlaced: true } }))
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+  on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/p/live-0001.jsonl' } }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: live.on && e.path === '/home/u/.local/state/mission-status-live/flags/live-0001' }))
+  await start($, on)
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
+  expect(opened.filter(x => x === 'progress').length).toBeGreaterThan(0)
+  // The live plugin's SessionStart writes the session's flag.
+  live.on = true
+  opened.length = 0
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 1 })
+  expect(opened.filter(x => x === 'progress')).toEqual([])
+  await $.command.run({ command: 'mission-status' } as never).catch(() => undefined)
+  expect(opened.filter(x => x === 'progress').length).toBe(1)
+})
+
 test('badges and trunk lines draw at a fixed 16 px width, so a column never stretches them', async ($, on) => {
   await start($, on)
   await send($, { project: 'P', stage: 'build', phase: 1, items: [{ phase: 1, name: 'One', status: 'done' }, { phase: 1, name: 'Two', status: 'now' }] })

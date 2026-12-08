@@ -53,6 +53,13 @@ jobs:
 
       # The site draws the pane with the plugin's own drawing code. A stale copy
       # shows an old pane, so the copy must match a fresh build of the source.
+      # The live plugin carries a copy of the live service, the protocol and the page; a stale copy runs old code.
+      - name: live plugin copy matches live/
+        run: |
+          node live/service/vendor.mjs
+          git diff --exit-code -- plugins/mission-status-live/live || { echo "plugins/mission-status-live/live is stale: run node live/service/vendor.mjs" >&2; exit 1; }
+          test -z "$(git status --porcelain -- plugins/mission-status-live/live)" || { echo "plugins/mission-status-live/live has files to commit: run node live/service/vendor.mjs" >&2; exit 1; }
+
       - name: site drawing code matches the plugin
         run: |
           node site/build.mjs
@@ -73,10 +80,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # A pull request that changes the plugin outside its tests must raise its
-      # version: it is a release. Other events have nothing to compare.
+      # A pull request that changes a plugin outside its tests must raise that
+      # plugin's version: it is a release. Every folder under plugins/ is
+      # checked. Other events have nothing to compare.
       # It runs even when an earlier step failed, so its result always shows.
-      - name: the plugin version moves with the plugin
+      - name: each plugin's version moves with the plugin
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -104,15 +112,16 @@ jobs:
       # a writer's own CLI run fires no hook, and the gallery draws all 20 catalog components. Node 22 runs the
       # protocol's TypeScript files directly.
       - name: live view tests
-        run: node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs
+        run: node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs
       # The engine is a tool, not a dependency of the plugin, so it has no
       # lockfile here; its exact version is pinned in CLAUDE_CODE_VERSION.
       - name: install the engine
         run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" # zizmor: ignore[adhoc-packages]
+      # Every plugin folder, not only the first.
       - name: validate
-        run: claude plugin validate plugins/mission-status
+        run: for dir in plugins/*/; do claude plugin validate "$dir" || exit 1; done
       - name: test
-        run: claude plugin test plugins/mission-status
+        run: for dir in plugins/*/; do if [ -n "$(find "$dir" -name '*.test.ts' -o -name '*.test.tsx' | head -1)" ]; then claude plugin test "$dir" || exit 1; fi; done
 
   # The one context the branch ruleset requires. It exists on every run and
   # fails unless every job it needs succeeded, so a skipped or cancelled job

@@ -1,0 +1,249 @@
+{
+  "modules": [
+    "./register.tsx"
+  ],
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:47800/v1/hook/claude",
+            "headers": {
+              "x-ms-token": "$MS_LIVE_TOKEN",
+              "x-ms-writer": "$MS_LIVE_WRITER"
+            },
+            "allowedEnvVars": [
+              "MS_LIVE_TOKEN",
+              "MS_LIVE_WRITER"
+            ],
+            "timeout": 1
+          }
+        ]
+      }
+    ]
+  }
+}
