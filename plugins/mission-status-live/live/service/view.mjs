@@ -1,5 +1,8 @@
 // The view a session's events give with no model (fixed rule 1): the session line, and one Current card that lists
-// the session's tool calls and helpers as they run. Writers (live/writer) add the rest later.
+// the session's tool calls and helpers as they run, and the pane's stages read
+// from its update calls (live/tabs/current/). Writers (live/writer) add the rest later.
+
+import { applyPaneUpdate, closeFinished, PANE_KEY, PANE_UPDATE_TOOL, paneOutcomes } from '../tabs/current/current.mjs'
 
 export const ACTIVITY = 'activity'
 const KEEP_ROWS = 30
@@ -49,6 +52,7 @@ export function fold(view, e) {
     case 'session.end': s.turnOpen = false; s.waitingOn = null; break
     case 'tool.pre': {
       s.turnOpen = true; s.waitingOn = null
+      if (e.tool === PANE_UPDATE_TOOL) v = applyPaneUpdate(v, e.input, e.at)
       const id = e.ref ?? `${e.tool}-${e.at}`
       v = withRow(v, e.at, rows => [...rows.filter(r => r.id !== id), { id, label: brief(e.tool, e.input), status: 'running', since: e.at, note: null }])
       break
@@ -64,5 +68,5 @@ export function fold(view, e) {
   }
   const card = v.outcomes[ACTIVITY]
   if (card) v = { ...v, outcomes: { ...v.outcomes, [ACTIVITY]: { ...card, status: s.turnOpen ? 'running' : 'waiting' } } }
-  return v
+  return closeFinished(v[PANE_KEY] ? paneOutcomes(v) : v, e.at)
 }

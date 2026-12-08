@@ -15,7 +15,7 @@ import { emptyView, fold } from './view.mjs'
 import { ensureDir, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
 
 export const NAME = 'mission-status-live'
-export const VERSION = '0.1.0'
+export const VERSION = '0.1.1'
 const PAGE = fileURLToPath(new URL('../page/', import.meta.url))
 const PAGE_FILES = { 'shell.html': 'text/html', 'shell.css': 'text/css', 'shell.mjs': 'text/javascript', 'render.mjs': 'text/javascript', 'registry.mjs': 'text/javascript' }
 const BODY_LIMIT = 1024 * 1024
