@@ -63,6 +63,11 @@ jobs:
       - name: drawing code
         run: node scripts/check-drawing.mjs plugins/mission-status/hooks
 
+      # scripts/check.sh must fail when one of its steps fails. This test runs it
+      # with fakes, so it needs no engine and no login.
+      - name: the local check and the drawing rules
+        run: bash tests/check.test.sh
+
       # The FAQ copy for search engines must say what readers see, the docs state
       # only true things, and two rules of the hooks live once, in model.ts.
       - name: repository tests
