@@ -3,7 +3,8 @@
 // usage: node live/service/server.mjs   (the plugin's SessionStart hook starts it through start.mjs)
 
 import { createServer } from 'node:http'
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -13,31 +14,55 @@ import { dataUpdates, openSurface } from '../page/glue.mjs'
 import { checkEvent, fromClaude } from './ingest.mjs'
 import { emptyView, fold } from './view.mjs'
 import { ensureDir, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
+import { prsNote, readPrs } from '../tabs/prs/prs.mjs'
+import { CHUNK, readWatches } from '../tabs/watches/watches.mjs'
+import { copyVersion, updateLine } from '../port/update.mjs'
 
 export const NAME = 'mission-status-live'
-export const VERSION = '0.1.2'
+// The plugin copy's own version; 0.0.0 when it runs from the repository.
+export const VERSION = copyVersion(import.meta.url) ?? '0.0.0'
+// How often the service reads the jobs' output files and gh; a pull request itself is read at most once a minute.
+export const TICK_MS = 2000
 const PAGE = fileURLToPath(new URL('../page/', import.meta.url))
 const PAGE_FILES = { 'shell.html': 'text/html', 'shell.css': 'text/css', 'shell.mjs': 'text/javascript', 'render.mjs': 'text/javascript', 'registry.mjs': 'text/javascript' }
 const BODY_LIMIT = 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/
 
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+// gh's answer for some arguments: a reader, so it runs with no prompt and a time limit.
+const ghRun = args => new Promise((resolve, reject) => execFile('gh', args, { timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (err, out) => (err ? reject(err) : resolve(out))))
+
+// The text of a file from a character offset, at most CHUNK bytes; null when it cannot be read.
+function readFrom(path, offset) {
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    const buf = Buffer.alloc(CHUNK)
+    const size = readSync(fd, buf, 0, CHUNK, offset)
+    return buf.subarray(0, size).toString('utf8')
+  } catch { return null } finally { if (fd !== undefined) closeSync(fd) }
+}
+
 const cookieOf = req => /(?:^|;\s*)ms=([0-9a-f]{64})/.exec(req.headers.cookie ?? '')?.[1] ?? null
 
 // Starts the service. Returns null when another live instance holds the lock. Options are for tests.
-export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {} } = {}) {
+export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, version = VERSION, tickMs = TICK_MS } = {}) {
   ensureDir(dir)
   const lock = takeLock(dir)
   if (!lock) return null
   const token = loadToken(dir)
   prune(dir, now())
+  // The version the service ran before this start, for the update line; then this one.
+  const startedAt = now()
+  const lastVersion = readText(join(dir, 'version'))
+  writeFileSync(join(dir, 'version'), version, { mode: 0o600 })
   const sessions = new Map() // session id → { app, view, cwd, title, clients:Set, keys:Set, cookies:Set }
   const write = line => { try { appendFileSync(join(dir, 'logs', `${new Date(now()).toISOString().slice(0, 10)}.log`), `${new Date(now()).toISOString()} ${line}\n`) } catch {} }
 
   function sessionFor(id, app = 'claude', at = now()) {
     let s = sessions.get(id)
     if (!s) {
-      s = { app, view: emptyView(app, at), cwd: null, clients: new Set(), keys: new Set(), cookies: new Set() }
+      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), reading: false, clients: new Set(), keys: new Set(), cookies: new Set() }
       sessions.set(id, s)
     }
     return s
@@ -54,6 +79,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       const s = sessionFor(m[2], m[1], e.at)
       s.view = fold(s.view, e)
       s.cwd = e.cwd ?? s.cwd
+      s.transcript = e.transcript ?? s.transcript
     }
   }
 
@@ -65,7 +91,44 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     const before = s.view
     s.view = fold(before, e)
     s.cwd = e.cwd ?? s.cwd
-    for (const tab of TABS) for (const m of dataUpdates(e.session, tab, before, s.view)) send(s, m)
+    s.transcript = e.transcript ?? s.transcript
+    publish(e.session, s, before)
+    if (Object.keys(s.view.prs).length > Object.keys(before.prs).length) void readGh(e.session, s)
+  }
+
+  function publish(id, s, before) {
+    for (const tab of TABS) for (const m of dataUpdates(id, tab, before, s.view)) send(s, m)
+  }
+
+  // A view change made outside an event: the update line, the watches' files, gh.
+  function change(id, s, next) {
+    if (next === s.view) return
+    const before = s.view
+    s.view = next
+    publish(id, s, before)
+  }
+
+  // One gh pass for a session's pull requests; a pass already running is not doubled.
+  async function readGh(id, s) {
+    if (s.reading || Object.keys(s.view.prs).length === 0) return
+    s.reading = true
+    try {
+      const { read, failed } = await readPrs(s.view.prs, { run: gh, now: now() })
+      const prs = { ...s.view.prs }
+      for (const [ref, row] of Object.entries(read)) if (prs[ref]) prs[ref] = row
+      change(id, s, { ...s.view, prs, notes: { ...s.view.notes, prs: prsNote(prs, failed) } })
+    } catch (err) { write(`gh: ${err.message}`) } finally { s.reading = false }
+  }
+
+  function tick() {
+    const installed = readText(join(dir, 'installed'))
+    const line = updateLine({ running: version, last: lastVersion, installed, startedAt, now: now() })
+    for (const [id, s] of sessions) {
+      let v = readWatches(s.view, { now: now(), readFrom, offsets: s.offsets, transcript: s.transcript })
+      if ((v.session.updateLine ?? null) !== line) v = { ...v, session: { ...v.session, updateLine: line } }
+      change(id, s, v)
+      void readGh(id, s)
+    }
   }
 
   const send = (s, message) => { for (const res of s.clients) res.write(`data: ${JSON.stringify(message)}\n\n`) }
@@ -93,7 +156,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     const hosts = [`127.0.0.1:${port}`, `localhost:${port}`]
     if (!hosts.includes(req.headers.host ?? '')) return reply(res, 421, { error: 'wrong host' })
     if (req.headers.origin && !hosts.map(h => `http://${h}`).includes(req.headers.origin)) return reply(res, 403, { error: 'wrong origin' })
-    if (req.method === 'GET' && path === '/.well-known/mission-status') return reply(res, 200, { name: NAME, version: VERSION, pid: process.pid, port })
+    if (req.method === 'GET' && path === '/.well-known/mission-status') return reply(res, 200, { name: NAME, version, pid: process.pid, port })
 
     const hasToken = same(req.headers['x-ms-token'], token)
     const cookie = cookieOf(req)
@@ -170,6 +233,8 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       return reply(res, 200, { url: `http://127.0.0.1:${port}/s/${encodeURIComponent(id)}?k=${key}` })
     }
     if (req.method === 'POST' && path === '/v1/shutdown') {
+      // idle=1: a newer copy's restart, refused while a page is open so no open view loses its stream.
+      if (url.searchParams.get('idle') === '1' && [...sessions.values()].some(s => s.clients.size > 0)) return reply(res, 409, { error: 'a page is open' })
       reply(res, 200, {})
       setImmediate(() => service.stop())
       return
@@ -194,14 +259,18 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   writeFileSync(join(dir, 'pid'), String(process.pid), { mode: 0o600 })
   const pruner = setInterval(() => prune(dir, now()), 3600_000)
   pruner.unref()
+  const ticker = setInterval(tick, tickMs)
+  ticker.unref()
+  tick()
   write(`started on ${port}`)
   log(`mission-status-live on http://127.0.0.1:${port}`)
 
   const service = {
-    port, token, dir, sessions,
+    port, token, dir, sessions, tick,
     // Stops this service only: its own server, and the files it wrote while they still name its pid.
     stop: () => new Promise(resolve => {
       clearInterval(pruner)
+      clearInterval(ticker)
       for (const s of sessions.values()) for (const res of s.clients) res.end()
       server.close(() => resolve())
       if (readText(join(dir, 'pid')) === String(process.pid)) for (const f of ['pid', 'port']) rmSync(join(dir, f), { force: true })

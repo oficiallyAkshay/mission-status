@@ -1,16 +1,20 @@
-// The view a session's events give with no model (fixed rule 1): the session line, and one Current card that lists
-// the session's tool calls and helpers as they run, and the pane's stages read
-// from its update calls (live/tabs/current/). Writers (live/writer) add the rest later.
+// The view a session's events give with no model (fixed rule 1): the session line, one Current card that lists
+// the session's tool calls and helpers as they run, the pane's stages read from its update calls
+// (live/tabs/current/), and the PRs and Watches tabs (live/tabs/prs/, live/tabs/watches/). Writers (live/writer)
+// add the rest later.
 
 import { applyPaneUpdate, closeFinished, PANE_KEY, PANE_UPDATE_TOOL, paneOutcomes } from '../tabs/current/current.mjs'
+import { EMPTY_NOTE as NO_PRS, foldPrs } from '../tabs/prs/prs.mjs'
+import { EMPTY_NOTE as NO_WATCHES, foldWatches } from '../tabs/watches/watches.mjs'
 
 export const ACTIVITY = 'activity'
 const KEEP_ROWS = 30
 
 export function emptyView(app, at) {
   return {
-    session: { app, title: null, goalLine: null, startedAt: at, turnOpen: false, waitingOn: null, lastEventAt: at },
+    session: { app, title: null, goalLine: null, startedAt: at, turnOpen: false, waitingOn: null, lastEventAt: at, updateLine: null },
     outcomes: {}, closed: [], timeline: [], prs: {}, watches: {}, runbooks: {}, templates: {},
+    notes: { prs: NO_PRS, watches: NO_WATCHES }, jobs: {},
   }
 }
 
@@ -66,6 +70,7 @@ export function fold(view, e) {
     }
     case 'subagent.stop': if (e.ref) v = withRow(v, e.at, rows => ended('done')(rows, `agent-${e.ref}`)); break
   }
+  v = foldWatches(foldPrs(v, e), e)
   const card = v.outcomes[ACTIVITY]
   if (card) v = { ...v, outcomes: { ...v.outcomes, [ACTIVITY]: { ...card, status: s.turnOpen ? 'running' : 'waiting' } } }
   return closeFinished(v[PANE_KEY] ? paneOutcomes(v) : v, e.at)

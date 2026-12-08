@@ -36,6 +36,9 @@ export interface SessionModel {
   waitingOn: string | null
   // Times are epoch ms; the page computes elapsed time itself, so nothing is sent each second.
   lastEventAt: number
+  // The update line (live/tabs/update.mjs): "Updated to x.y.z" for a minute, or a newer installed version that waits
+  // for the service to restart; null for none.
+  updateLine?: string | null
 }
 
 // A row inside an outcome (a checklist item, a series step, a table row, a hypothesis, a decision...).
@@ -99,6 +102,22 @@ export interface PrRow {
   head: string
   base: string
   updatedAt: number
+  // Read from gh by live/tabs/prs (WS5), drawn by the PRs tab with no model.
+  url?: string | null
+  conflict?: boolean
+  // The run as a whole: its status mark and one line ("CI 3/5", "CI passed · 2m 10s").
+  ci?: Status
+  ciLine?: string | null
+  stateWord?: string
+  // One line of facts ("+12 −3 · 4 files · Review needed") and the branch line ("head → base").
+  facts?: string | null
+  branchLine?: string | null
+  checkList?: OutcomeRow[]
+  commits?: OutcomeRow[]
+  openedAt?: number | null
+  mergedAt?: number | null
+  // When gh last answered for it; null before the first read.
+  readAt?: number | null
 }
 
 export interface WatchRow {
@@ -111,6 +130,34 @@ export interface WatchRow {
   value?: number
   series?: number[]
   endedAt: number | null
+  // What the Watches tab draws (live/tabs/watches, WS5): the status mark and one line under the name.
+  mark?: Status
+  line?: string | null
+  source?: 'job' | 'helper' | 'agent' | 'wakeup'
+  hits?: number
+}
+
+// A background job, helper or wakeup the session started, kept by the service so it can decide which are watches.
+// Not drawn; the Watches tab draws the rows made from it.
+export interface JobRow {
+  id: string
+  kind: 'shell' | 'monitor' | 'helper' | 'wakeup' | 'agent'
+  name: string
+  command: string | null
+  ref: string | null // the tool call that started it
+  task: string | null // the app's own job id, once its start answered
+  output: string | null // the file its output goes to
+  at: number
+  due: number | null // a wakeup's due time
+  shape: WatchRow['shape'] | null
+  hits: number
+  last: string | null
+  values: number[]
+  progress: string | null
+  feeds: boolean
+  endedAt: number | null
+  outcome: 'hit' | 'done' | 'failed' | null
+  background?: boolean // a helper started in the background: its call returns before it ends
 }
 
 export interface RunbookRow {
@@ -129,6 +176,9 @@ export interface ViewModel {
   watches: Record<string, WatchRow>
   runbooks: Record<string, RunbookRow>
   templates: Record<string, Template>
+  // A line a tab shows above its list when it has one: "This session has made no pull request yet."
+  notes?: Partial<Record<TabId, string | null>>
+  jobs?: Record<string, JobRow>
 }
 
 export const PATHS = {
@@ -140,4 +190,6 @@ export const PATHS = {
   watches: '/watches',
   runbooks: '/runbooks',
   templates: '/templates',
+  notes: '/notes',
+  jobs: '/jobs',
 } as const
