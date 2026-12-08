@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { badgeSvg, exitSvg, LIGHT, needsBadgeSvg, pulseWidth, stepPulseSvg, stripSvg, textWidth, trackSvg, waitsLineSvg } from '../hooks/bars'
-import { blocks } from '../hooks/blocks'
+import { ACCENT_TEXT, blocks } from '../hooks/blocks'
 import { brokenRules, derive, type Facts, mergeItems, NO_FACTS } from '../hooks/machine'
 import { age, applyPlan, cap, normalize } from '../hooks/model'
 import { prRecordOf } from '../hooks/readers'
@@ -112,6 +112,15 @@ test('tab fill: the open tab and every hover use the quiet chip grey, which ligh
   const over = (under: number) => Math.round(grey * alpha + under * (1 - alpha))
   expect(over(25)).toBe(41)
   expect(over(255)).toBe(235)
+})
+
+test('link and done chips: their ink is the app purple theme key, so it reads on a light pane as on a dark one', async () => {
+  const el = 'Box' as any
+  const ui = blocks({ Box: el, Text: el, Button: el, Link: el }, () => null)
+  for (const tone of ['link', 'done'] as const) {
+    const chip = ui.Chip({ id: tone, label: 'L', tone, href: tone === 'link' ? 'https://example.com' : undefined }) as any
+    expect(chip.children[0].props.color).toBe(ACCENT_TEXT)
+  }
 })
 
 test('a done stage folds to one line; its + opens the full card again', async ($, on) => {

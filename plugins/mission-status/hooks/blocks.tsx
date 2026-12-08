@@ -38,12 +38,13 @@ export function durationOf(ms: number): string {
 }
 
 // Chip colours: running work is purple, done work green. The active chip solid purple with white text; a done chip a
-// purple tint; a quiet chip grey; a link chip a lighter purple tint with purple ink.
+// purple tint; a quiet chip grey; a link chip a lighter purple tint. Done and link ink is the app's purple theme key,
+// so it reads on a light pane as on a dark one.
 const CHIP = {
   on: { bg: ACCENT, ink: '#FFFFFF' },
-  done: { bg: 'rgba(139, 124, 246, 0.22)', ink: '#B7ADFF' },
+  done: { bg: 'rgba(139, 124, 246, 0.22)', ink: ACCENT_TEXT },
   quiet: { bg: FILL, ink: undefined },
-  link: { bg: 'rgba(139, 124, 246, 0.18)', ink: '#B7ADFF' },
+  link: { bg: 'rgba(139, 124, 246, 0.18)', ink: ACCENT_TEXT },
 } as const
 export type ChipTone = keyof typeof CHIP
 
