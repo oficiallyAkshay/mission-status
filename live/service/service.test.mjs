@@ -1,0 +1,212 @@
+// The live service: a session's hook events reach the page's stream within 1 second, redacted, behind the token,
+// the Host check and the page key; one instance per machine; 7 days kept; a writer's run fires nothing.
+// usage: node --test live/service/service.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PORT_FIRST } from '../protocol/api.ts'
+import { cut, fromClaude, INPUT_LIMIT, redact } from './ingest.mjs'
+import { startService } from './server.mjs'
+import { startHook } from './start.mjs'
+import { KEEP_MS, prune } from './state.mjs'
+import { PARTS, TARGET } from './vendor.mjs'
+
+const ROOT = new URL('../../', import.meta.url).pathname
+// Made-up keys, put together at run time so no key-shaped literal sits in the file.
+const SECRET = ['ghp', 'a1'.repeat(18)].join('_')
+const AWS_ID = ['AK', 'IA', 'Q7'.repeat(8)].join('')
+
+async function service(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  const s = await startService({ dir, ports: [0, 0] })
+  t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
+  return s
+}
+
+// A raw request, so a test can send any Host and Origin.
+function call(port, path, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers } }, res => {
+      let text = ''
+      res.on('data', c => (text += c)).on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }))
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+const hook = (s, payload, headers = {}) => call(s.port, '/v1/hook/claude', { method: 'POST', headers: { 'x-ms-token': s.token, 'content-type': 'application/json', ...headers }, body: JSON.stringify(payload) })
+const pre = (id, input) => ({ hook_event_name: 'PreToolUse', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl', tool_name: 'Bash', tool_use_id: id, tool_input: input })
+
+// Opens the page as the adapter does: /v1/open for a key, the shell for a cookie, then the stream.
+async function openPage(s, session) {
+  const opened = JSON.parse((await call(s.port, `/v1/open/${session}`, { method: 'POST', headers: { 'x-ms-token': s.token } })).text)
+  const url = new URL(opened.url)
+  const shell = await call(s.port, url.pathname + url.search)
+  assert.equal(shell.status, 200)
+  const cookie = String(shell.headers['set-cookie']).split(';')[0]
+  return { url, cookie }
+}
+
+function stream(s, session, cookie) {
+  const messages = []
+  const waiters = []
+  const req = request({ host: '127.0.0.1', port: s.port, path: `/v1/stream/${session}`, headers: { host: `127.0.0.1:${s.port}`, cookie } }, res => {
+    let buf = ''
+    res.on('data', c => {
+      buf += c
+      for (let i; (i = buf.indexOf('\n\n')) >= 0;) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2)
+        if (block.startsWith('data: ')) messages.push(JSON.parse(block.slice(6)))
+        for (const w of [...waiters]) if (w.test(messages)) { waiters.splice(waiters.indexOf(w), 1); w.resolve() }
+      }
+    })
+  })
+  req.end()
+  return {
+    messages,
+    until: (test, ms = 1000) => new Promise((resolve, reject) => {
+      if (test(messages)) return resolve()
+      const timer = setTimeout(() => reject(new Error(`not seen in ${ms} ms`)), ms)
+      waiters.push({ test, resolve: () => { clearTimeout(timer); resolve() } })
+    }),
+    close: () => req.destroy(),
+  }
+}
+
+test('a hook event reaches the page stream within 1 second, and the hook gets its answer at once', async t => {
+  const s = await service(t)
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl', source: 'startup' })
+  const { cookie } = await openPage(s, 'sess-1')
+  const page = stream(s, 'sess-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.filter(x => x.createSurface).length === 5)
+  const sent = Date.now()
+  const r = await hook(s, pre('tu-1', { command: 'npm test', description: 'Run the tests' }))
+  const answered = Date.now() - sent
+  assert.equal(r.status, 200)
+  assert.ok(answered < 1000, `hook answered in ${answered} ms`)
+  const shows = m => m.some(x => x.updateDataModel?.path === '/outcomes' && x.updateDataModel.value.activity?.rows.some(row => row.label === 'Bash: Run the tests' && row.status === 'running'))
+  await page.until(shows, 1000)
+  assert.ok(Date.now() - sent < 1000)
+  await hook(s, { ...pre('tu-1', {}), hook_event_name: 'PostToolUse', tool_response: 'ok' })
+  await page.until(m => m.some(x => x.updateDataModel?.value?.activity?.rows.some(row => row.id === 'tu-1' && row.status === 'done')), 1000)
+})
+
+test('secrets are redacted at ingest, before they are stored or streamed', async t => {
+  const s = await service(t)
+  await hook(s, pre('tu-2', { command: `curl -H "Authorization: x" https://x -d ${SECRET}`, api_key: 'plain', file_path: '/Users/someone/projects/a-very-long-folder-name/and-a-long-file-name.ts' }))
+  await new Promise(r => setTimeout(r, 50))
+  const log = readFileSync(join(s.dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8')
+  assert.doesNotMatch(log, new RegExp(SECRET))
+  assert.match(log, /"api_key":"\[redacted\]"/)
+  assert.match(log, /and-a-long-file-name\.ts/, 'a long path is not taken for a key')
+  assert.equal(redact({ password: 'p', nested: { cookie: 'c', ok: AWS_ID } }).nested.ok, '[redacted]')
+  assert.ok(Buffer.byteLength(JSON.stringify(cut('x'.repeat(INPUT_LIMIT * 2), INPUT_LIMIT))) <= INPUT_LIMIT)
+})
+
+test('only the signature answers without the token; a foreign Host or Origin is refused; the page needs its one-time key', async t => {
+  const s = await service(t)
+  const sig = JSON.parse((await call(s.port, '/.well-known/mission-status')).text)
+  assert.deepEqual([sig.name, sig.port, sig.pid], ['mission-status-live', s.port, process.pid])
+  assert.equal((await call(s.port, '/v1/sessions')).status, 401)
+  assert.equal((await call(s.port, '/v1/hook/claude', { method: 'POST', body: '{}' })).status, 401)
+  assert.equal((await call(s.port, '/v1/sessions', { headers: { 'x-ms-token': s.token, host: `evil.example:${s.port}` } })).status, 421)
+  assert.equal((await call(s.port, '/v1/sessions', { headers: { 'x-ms-token': s.token, origin: 'https://evil.example' } })).status, 403)
+  const ok = await call(s.port, '/v1/sessions', { headers: { 'x-ms-token': s.token } })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.headers['access-control-allow-origin'], undefined)
+  const { url, cookie } = await openPage(s, 'sess-9')
+  assert.match(cookie, /^ms=[0-9a-f]{64}$/)
+  assert.equal((await call(s.port, url.pathname + url.search)).status, 401, 'a key works once')
+  assert.equal((await call(s.port, '/v1/stream/sess-9')).status, 401)
+  assert.equal((await call(s.port, '/s/shell.mjs')).status, 401)
+  assert.equal((await call(s.port, '/s/shell.mjs', { headers: { cookie } })).status, 200)
+  assert.equal(statSync(s.dir).mode & 0o777, 0o700)
+  assert.equal(statSync(join(s.dir, 'token')).mode & 0o777, 0o600)
+})
+
+test('one instance per machine: a second start finds the lock and exits; a stop removes only its own files', async t => {
+  const s = await service(t)
+  assert.equal(await startService({ dir: s.dir, ports: [0, 0] }), null)
+  assert.equal(readFileSync(join(s.dir, 'pid'), 'utf8'), String(process.pid))
+  await s.stop()
+  assert.equal(existsSync(join(s.dir, 'port')), false)
+  assert.equal(existsSync(join(s.dir, 'lock')), false)
+  const again = await startService({ dir: s.dir, ports: [0, 0] })
+  assert.ok(again)
+  assert.equal(again.token, s.token, 'the token survives a restart, so running hooks keep working')
+  await again.stop()
+})
+
+test('a writer run fires nothing: its hook events are dropped, and the start hook returns at once', async t => {
+  const s = await service(t)
+  await hook(s, pre('tu-3', { command: 'x' }), { 'x-ms-writer': '1' })
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(existsSync(join(s.dir, 'sessions', 'claude-sess-1')), false)
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let spawned = 0
+  const r = await startHook(JSON.stringify({ session_id: 'w1' }), { env: { MS_LIVE_HOME: dir, MS_LIVE_WRITER: '1' }, spawnServer: () => spawned++ })
+  assert.equal(r, 'writer')
+  assert.equal(spawned, 0)
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+test('the start hook writes the pane flag, starts the service when none answers, and hands it the session start', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  let s = null
+  t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
+  const input = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'sess-5', cwd: '/w', transcript_path: '/t/sess-5.jsonl' })
+  const r = await startHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => { startService({ dir, ports: [0, 0] }).then(x => (s = x)) } })
+  assert.equal(r, 'sent')
+  assert.ok(existsSync(join(dir, 'flags', 'sess-5')))
+  await new Promise(r => setTimeout(r, 50))
+  assert.match(readFileSync(join(dir, 'sessions', 'claude-sess-5', 'events.jsonl'), 'utf8'), /"kind":"session.start"/)
+})
+
+test('session logs, service logs and flags are kept 7 days after their last change', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  try {
+    for (const [sub, name] of [['sessions', 'claude-old'], ['sessions', 'claude-new'], ['flags', 'old']]) {
+      const path = join(dir, sub, name)
+      if (sub === 'sessions') { mkdirSync(path, { recursive: true }); writeFileSync(join(path, 'events.jsonl'), '') } else { mkdirSync(join(dir, sub), { recursive: true }); writeFileSync(path, '') }
+    }
+    const old = (Date.now() - KEEP_MS - 60_000) / 1000
+    for (const p of [join(dir, 'sessions', 'claude-old', 'events.jsonl'), join(dir, 'sessions', 'claude-old'), join(dir, 'flags', 'old')]) utimesSync(p, old, old)
+    assert.equal(prune(dir), 2)
+    assert.deepEqual(readdirSync(join(dir, 'sessions')), ['claude-new'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('Claude hook payloads map to the shared event kinds', () => {
+  const e = fromClaude({ hook_event_name: 'Stop', session_id: 'a1', cwd: '/w', transcript_path: '/t/a1.jsonl' }, 5)
+  assert.deepEqual(e, { v: 1, app: 'claude', session: 'a1', kind: 'turn.end', at: 5, cwd: '/w', transcript: '/t/a1.jsonl', source: 'Stop' })
+  assert.equal(fromClaude({ hook_event_name: 'Stop', session_id: '../etc' }), null)
+  assert.equal(fromClaude({ hook_event_name: 'Unknown', session_id: 'a1' }), null)
+})
+
+test('every http hook of the live plugin has a 1 second timeout and posts to the service with the token and the writer flag', () => {
+  const config = JSON.parse(readFileSync(join(ROOT, 'plugins/mission-status-live/hooks/hooks.json'), 'utf8'))
+  assert.deepEqual(config.modules, ['./register.tsx'])
+  const all = Object.entries(config.hooks).flatMap(([event, groups]) => groups.flatMap(g => g.hooks.map(h => ({ event, ...h }))))
+  const http = all.filter(h => h.type === 'http')
+  assert.ok(http.length >= 10)
+  for (const h of http) {
+    assert.equal(h.timeout, 1, h.event)
+    assert.equal(h.url, `http://127.0.0.1:${PORT_FIRST}/v1/hook/claude`)
+    assert.deepEqual(h.headers, { 'x-ms-token': '$MS_LIVE_TOKEN', 'x-ms-writer': '$MS_LIVE_WRITER' })
+  }
+  assert.deepEqual(all.filter(h => h.type !== 'http').map(h => [h.event, h.type]), [['SessionStart', 'command']])
+})
+
+test('the live plugin carries a current copy of the service, the protocol and the page', () => {
+  for (const [part, keep] of Object.entries(PARTS)) {
+    const want = readdirSync(join(ROOT, 'live', part)).filter(keep).sort()
+    assert.deepEqual(readdirSync(join(TARGET, part)).sort(), want, part)
+    for (const name of want) assert.equal(readFileSync(join(TARGET, part, name), 'utf8'), readFileSync(join(ROOT, 'live', part, name), 'utf8'), `${part}/${name}`)
+  }
+})

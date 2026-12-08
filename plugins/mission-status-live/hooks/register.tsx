@@ -1,0 +1,78 @@
+import type { EngineInterface, Register } from 'claude-code'
+
+// The adapter mod: in the desktop app it opens the session's live view in the app's browser pane, by itself, once a
+// session starts or a surface attaches. It also hands the service's token to the plugin's http hooks, which read it
+// from MS_LIVE_TOKEN. It never stops the preview server (its id is shared with the person's own tabs) and opens its
+// tab once per session. A writer's own run (MS_LIVE_WRITER=1) does nothing (fixed rule 5).
+
+const WAIT_MS = 5000
+const OPENED_KEY = 'opened'
+const STATE_DIR_NAME = 'mission-status-live'
+
+// The service's state folder, as live/service/state.mjs finds it.
+export function stateDirOf(home: string, xdg: string | undefined): string {
+  return `${xdg || `${home}/.local/state`}/${STATE_DIR_NAME}`
+}
+
+// The session id is the transcript file's base name.
+export function sessionOf(transcriptPath: string): string | null {
+  const id = transcriptPath.split('/').pop()?.replace(/\.jsonl$/, '') ?? ''
+  return /^[A-Za-z0-9._-]{1,128}$/.test(id) ? id : null
+}
+
+async function readTrim($: EngineInterface, path: string): Promise<string | null> {
+  const text = await $.fs.read(path).catch(() => null)
+  return typeof text === 'string' ? text.trim() : null
+}
+
+// The port and token of our own service, once its signature answers; null after WAIT_MS.
+async function findService($: EngineInterface, dir: string): Promise<{ port: number; token: string } | null> {
+  for (const end = Date.now() + WAIT_MS; Date.now() < end; await $.clock.sleep(100)) {
+    const port = Number(await readTrim($, `${dir}/port`))
+    const token = await readTrim($, `${dir}/token`)
+    if (!Number.isInteger(port) || port <= 0 || !token) continue
+    const sig = await $.http.fetch(`http://127.0.0.1:${port}/.well-known/mission-status`, { timeoutMs: 500 }).catch(() => null)
+    try {
+      if (sig?.ok && (JSON.parse(sig.text) as { name?: string }).name === 'mission-status-live') return { port, token }
+    } catch {}
+  }
+  return null
+}
+
+let busy = false
+
+async function connect($: EngineInterface, open: boolean): Promise<void> {
+  if ((await $.env.get('MS_LIVE_WRITER')) === '1' || busy) return
+  busy = true
+  try {
+    const dir = stateDirOf((await $.env.get('HOME')) ?? '', await $.env.get('XDG_STATE_HOME'))
+    const found = await findService($, dir)
+    if (!found) return
+    await $.env.set('MS_LIVE_TOKEN', found.token)
+    const session = sessionOf((await $.session.info()).transcriptPath)
+    if (!open || !session) return
+    const opened = await $.store.get(`${OPENED_KEY}:${session}`).catch(() => undefined)
+    if (opened !== undefined && opened !== null) return
+    const r = await $.http.fetch(`http://127.0.0.1:${found.port}/v1/open/${encodeURIComponent(session)}`, { method: 'POST', headers: { 'x-ms-token': found.token }, timeoutMs: 1000 })
+    const { url } = JSON.parse(r.text) as { url?: string }
+    if (!url) return
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url } as never)
+    await $.store.set(`${OPENED_KEY}:${session}`, Date.now())
+  } finally {
+    busy = false
+  }
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    const out = await next(e)
+    const surface = (e as { surface?: string | null }).surface
+    void connect($, surface === 'desktop').catch(() => undefined)
+    return out
+  })
+  on('session.attach', { surface: 'desktop' }, async ($, e, next) => {
+    const out = await next(e)
+    void connect($, true).catch(() => undefined)
+    return out
+  }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
+}

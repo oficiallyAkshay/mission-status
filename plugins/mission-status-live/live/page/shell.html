@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mission-status</title>
+<link rel="stylesheet" href="./shell.css">
+</head>
+<body>
+<nav role="tablist">
+  <button role="tab" data-tab="current" aria-selected="true">Current</button>
+  <button role="tab" data-tab="timeline" aria-selected="false">Timeline</button>
+  <button role="tab" data-tab="prs" aria-selected="false">PRs</button>
+  <button role="tab" data-tab="watches" aria-selected="false">Watches</button>
+  <button role="tab" data-tab="runbook" aria-selected="false">Runbook</button>
+</nav>
+<main>
+  <p id="state" class="ms-state" role="status">Loading the session…</p>
+  <section id="tab-current" role="tabpanel"></section>
+  <section id="tab-timeline" role="tabpanel" hidden></section>
+  <section id="tab-prs" role="tabpanel" hidden></section>
+  <section id="tab-watches" role="tabpanel" hidden></section>
+  <section id="tab-runbook" role="tabpanel" hidden></section>
+</main>
+<script type="module" src="./shell.mjs"></script>
+</body>
+</html>

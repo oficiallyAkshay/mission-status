@@ -12,6 +12,16 @@
       "license": "MIT",
       "category": "productivity",
       "keywords": ["progress", "status", "pane", "desktop", "agent", "plan"]
+    },
+    {
+      "name": "mission-status-live",
+      "source": "./plugins/mission-status-live",
+      "description": "A live HTML view of the session in the desktop app's browser pane, opened by itself and fed by the session's own hooks through a local service. Needs Node 22.18 or later.",
+      "homepage": "https://github.com/oficiallyAkshay/mission-status",
+      "repository": "https://github.com/oficiallyAkshay/mission-status",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": ["progress", "status", "live", "desktop", "agent"]
     }
   ]
 }

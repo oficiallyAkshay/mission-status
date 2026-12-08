@@ -27,5 +27,16 @@ export function askOpen($: EngineInterface, opts: Parameters<EngineInterface['ui
 // it: then it stays closed until they open it again. Without this, the next agent update reopened a pane just closed.
 export async function openPaneAuto($: EngineInterface, opts: Parameters<EngineInterface['ui']['open']>[0]): Promise<boolean> {
   if ((await read($, closedAtom).catch(() => false)) === true) return false
+  if (await liveShows($).catch(() => false)) return false
   return openPane($, opts)
+}
+
+// True when the live view (the mission-status-live plugin) shows this session: its SessionStart hook writes a flag
+// named by the session id in its state folder. The pane then leaves its own opening to the person (/mission-status).
+// A file read, never a probe over HTTP, so nothing races the service's start.
+export async function liveShows($: EngineInterface): Promise<boolean> {
+  const id = ((await $.session.info()).transcriptPath.split('/').pop() ?? '').replace(/\.jsonl$/, '')
+  if (!/^[A-Za-z0-9._-]{1,128}$/.test(id)) return false
+  const state = (await $.env.get('XDG_STATE_HOME')) || `${(await $.env.get('HOME')) ?? ''}/.local/state`
+  return $.fs.exists(`${state}/mission-status-live/flags/${id}`)
 }
