@@ -38,14 +38,25 @@ export async function runShim(app, input, event, { env = process.env, spawnServe
   if (!existsSync(flag)) {
     writeFileSync(flag, String(Date.now()), { mode: 0o600 })
     const opened = await fetch(`${base}/v1/open/${encodeURIComponent(e.session)}`, { method: 'POST', headers, signal: AbortSignal.timeout(1000) }).then(r => r.json()).catch(() => null)
-    if (typeof opened?.url === 'string') openUrl(opened.url)
+    const url = pageUrl(opened?.url, port)
+    if (url) openUrl(url)
   }
   return 'sent'
 }
 
-// None of these apps has a browser pane a hook can open, so the page opens in the system browser.
+// Only the service's own page link opens: http on 127.0.0.1 at our port, path /s/<session>, one key. The link is
+// rebuilt from those checked parts, so nothing else from the reply reaches a command line.
+export function pageUrl(raw, port) {
+  if (typeof raw !== 'string') return null
+  const m = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/s\/([A-Za-z0-9._-]{1,128})\?k=([0-9a-f]{1,128})$/.exec(raw)
+  if (!m || Number(m[1]) !== Number(port)) return null
+  return `http://127.0.0.1:${Number(m[1])}/s/${encodeURIComponent(m[2])}?k=${m[3]}`
+}
+
+// None of these apps has a browser pane a hook can open, so the page opens in the system browser. No shell runs it:
+// on Windows the URL handler opens it directly, as `cmd /c start` would parse the link as commands.
 function openInBrowser(url) {
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]]
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]] : ['xdg-open', [url]]
   spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
 }
 
