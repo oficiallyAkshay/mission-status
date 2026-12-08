@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { COVERAGE } from '../protocol/events.ts'
 import { startService } from '../service/server.mjs'
-import { MAPPERS, runShim } from './shim.mjs'
+import { MAPPERS, runShim, pageUrl } from './shim.mjs'
 
 const HERE = new URL('./', import.meta.url).pathname
 const APPS = ['codex', 'gemini', 'cursor', 'copilot']
@@ -128,4 +128,12 @@ test('the shim skips an unknown app, bad JSON and an event it does not map, with
   assert.equal(await runShim('codex', 'not json', undefined, options), 'skipped')
   assert.equal(await runShim('gemini', JSON.stringify({ hook_event_name: 'BeforeModel', session_id: 'g' }), undefined, options), 'skipped')
   assert.equal(spawned, 0)
+})
+
+test('only the service page link at our port opens; anything else from the reply is dropped', () => {
+  assert.equal(pageUrl('http://127.0.0.1:47800/s/cx-1?k=ab12', 47800), 'http://127.0.0.1:47800/s/cx-1?k=ab12')
+  for (const bad of ['http://127.0.0.1:47801/s/cx-1?k=ab12', 'https://127.0.0.1:47800/s/cx-1?k=ab12', 'http://evil.test:47800/s/cx-1?k=ab12',
+    'http://127.0.0.1:47800/s/cx-1?k=ab12&calc', 'http://127.0.0.1:47800/s/a&b?k=ab', 'file:///etc/passwd', 42, null]) {
+    assert.equal(pageUrl(bad, 47800), null, String(bad))
+  }
 })
