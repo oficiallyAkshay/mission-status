@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "afterShellExecution": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "subagentStart": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "subagentStop": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "stop": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ],
+    "preCompact": [
+      {
+        "command": "node /path/to/mission-status/live/adapters/shim.mjs cursor"
+      }
+    ]
+  }
+}

@@ -24,6 +24,20 @@ export async function ourPort(dir) {
   } catch { return null }
 }
 
+// The port of our own service, started when none answers; null when it does not answer within 2 seconds.
+// The other apps' shim (live/adapters/shim.mjs) uses it too.
+export async function ensureService(dir, env = process.env, spawnServer = defaultSpawn) {
+  let port = await ourPort(dir)
+  if (!port) {
+    spawnServer(env)
+    for (const end = Date.now() + WAIT_MS; !port && Date.now() < end;) {
+      await new Promise(r => setTimeout(r, 50))
+      port = await ourPort(dir)
+    }
+  }
+  return port
+}
+
 export async function startHook(input, { env = process.env, spawnServer = defaultSpawn } = {}) {
   if (isWriterRun(env)) return 'writer'
   let hook = null
@@ -33,14 +47,7 @@ export async function startHook(input, { env = process.env, spawnServer = defaul
   const session = typeof hook?.session_id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(hook.session_id) ? hook.session_id : null
   // The pane's auto-open guard reads this flag (plugins/mission-status/hooks/surface.ts).
   if (session) writeFileSync(join(dir, 'flags', session), String(Date.now()), { mode: 0o600 })
-  let port = await ourPort(dir)
-  if (!port) {
-    spawnServer(env)
-    for (const end = Date.now() + WAIT_MS; !port && Date.now() < end;) {
-      await new Promise(r => setTimeout(r, 50))
-      port = await ourPort(dir)
-    }
-  }
+  const port = await ensureService(dir, env, spawnServer)
   if (!port || !hook) return port ? 'started' : 'no service'
   const token = readText(join(dir, 'token'))
   await fetch(`http://127.0.0.1:${port}/v1/hook/claude`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ms-token': token ?? '' }, body: input, signal: AbortSignal.timeout(1000) }).catch(() => undefined)

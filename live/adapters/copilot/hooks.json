@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot sessionStart",
+        "timeoutSec": 5
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot sessionEnd",
+        "timeoutSec": 5
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot userPromptSubmitted",
+        "timeoutSec": 5
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot preToolUse",
+        "timeoutSec": 5
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot postToolUse",
+        "timeoutSec": 5
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot postToolUseFailure",
+        "timeoutSec": 5
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot agentStop",
+        "timeoutSec": 5
+      }
+    ],
+    "subagentStart": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot subagentStart",
+        "timeoutSec": 5
+      }
+    ],
+    "subagentStop": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot subagentStop",
+        "timeoutSec": 5
+      }
+    ],
+    "preCompact": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot preCompact",
+        "timeoutSec": 5
+      }
+    ],
+    "notification": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot notification",
+        "timeoutSec": 5
+      }
+    ],
+    "permissionRequest": [
+      {
+        "type": "command",
+        "bash": "node /path/to/mission-status/live/adapters/shim.mjs copilot permissionRequest",
+        "timeoutSec": 5
+      }
+    ]
+  }
+}
