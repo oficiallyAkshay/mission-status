@@ -8,24 +8,20 @@ import { A2UI_VERSION, CATALOG_ID } from '../protocol/view.ts'
 import { closeFinished, COMPONENTS as CURRENT, PANE_KEY } from '../tabs/current/current.mjs'
 import { COMPONENTS as RUNBOOK } from '../tabs/runbook/runbook.mjs'
 import { appendEntries, COMPONENTS as TIMELINE } from '../tabs/timeline/timeline.mjs'
+import { PRS_COMPONENTS } from '../tabs/prs/prs.mjs'
+import { WATCHES_COMPONENTS } from '../tabs/watches/watches.mjs'
 
 const version = `v${A2UI_VERSION}`
 
 export const surfaceId = (session, tab) => `${session}:${tab}`
 
-// Each tab's components. Bindings are A2UI JSON Pointer paths into the view model. Current, Timeline and Runbook
-// are composed in live/tabs/.
+// Each tab's components. Bindings are A2UI JSON Pointer paths into the view model. All five tabs are composed in
+// live/tabs/.
 export const TAB_COMPONENTS = {
   current: CURRENT,
   timeline: TIMELINE,
-  prs: [
-    { id: 'root', component: 'Column', children: { componentId: 'pr', path: '/prs' } },
-    { id: 'pr', component: 'PRCard' },
-  ],
-  watches: [
-    { id: 'root', component: 'List', children: { componentId: 'watch', path: '/watches' } },
-    { id: 'watch', component: 'ChecklistItem', label: { path: 'name' }, note: { path: 'last' } },
-  ],
+  prs: PRS_COMPONENTS,
+  watches: WATCHES_COMPONENTS,
   runbook: RUNBOOK,
 }
 

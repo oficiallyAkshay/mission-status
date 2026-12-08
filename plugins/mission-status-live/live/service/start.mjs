@@ -9,25 +9,41 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isWriterRun } from '../writer/guard.mjs'
 import { ensureDir, readText, stateDir } from './state.mjs'
+import { copyVersion, isNewer } from '../port/update.mjs'
 
 const SERVER = fileURLToPath(new URL('./server.mjs', import.meta.url))
 const WAIT_MS = 2000
 
-// The port of our own service, read from its file and confirmed by its signature; null when none answers.
-export async function ourPort(dir) {
+// The signature of our own service, its port read from its file; null when none answers.
+export async function signature(dir) {
   const port = Number(readText(join(dir, 'port')))
   if (!Number.isInteger(port) || port <= 0) return null
   try {
     const r = await fetch(`http://127.0.0.1:${port}/.well-known/mission-status`, { signal: AbortSignal.timeout(300) })
     const sig = await r.json()
-    return sig?.name === 'mission-status-live' && sig.port === port ? port : null
+    return sig?.name === 'mission-status-live' && sig.port === port ? sig : null
   } catch { return null }
+}
+
+export const ourPort = async dir => (await signature(dir))?.port ?? null
+
+// A service older than this copy is stopped when no page is open, so the new version runs; while a page is open,
+// this copy's version goes to the `installed` file and the update line says it waits (live/port/update.mjs).
+async function replaceOlder(dir, sig, version) {
+  if (!sig || !isNewer(version, sig.version)) return sig?.port ?? null
+  const r = await fetch(`http://127.0.0.1:${sig.port}/v1/shutdown?idle=1`, { method: 'POST', headers: { 'x-ms-token': readText(join(dir, 'token')) ?? '' }, signal: AbortSignal.timeout(1000) }).catch(() => null)
+  if (r?.status !== 200) {
+    writeFileSync(join(dir, 'installed'), version, { mode: 0o600 })
+    return sig.port
+  }
+  for (const end = Date.now() + WAIT_MS; Date.now() < end && await ourPort(dir);) await new Promise(res => setTimeout(res, 50))
+  return null
 }
 
 // The port of our own service, started when none answers; null when it does not answer within 2 seconds.
 // The other apps' shim (live/adapters/shim.mjs) uses it too.
-export async function ensureService(dir, env = process.env, spawnServer = defaultSpawn) {
-  let port = await ourPort(dir)
+export async function ensureService(dir, env = process.env, spawnServer = defaultSpawn, version = copyVersion(import.meta.url)) {
+  let port = await replaceOlder(dir, await signature(dir), version)
   if (!port) {
     spawnServer(env)
     for (const end = Date.now() + WAIT_MS; !port && Date.now() < end;) {
@@ -38,7 +54,7 @@ export async function ensureService(dir, env = process.env, spawnServer = defaul
   return port
 }
 
-export async function startHook(input, { env = process.env, spawnServer = defaultSpawn } = {}) {
+export async function startHook(input, { env = process.env, spawnServer = defaultSpawn, version = copyVersion(import.meta.url) } = {}) {
   if (isWriterRun(env)) return 'writer'
   let hook = null
   try { hook = JSON.parse(input) } catch {}
@@ -47,7 +63,7 @@ export async function startHook(input, { env = process.env, spawnServer = defaul
   const session = typeof hook?.session_id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(hook.session_id) ? hook.session_id : null
   // The pane's auto-open guard reads this flag (plugins/mission-status/hooks/surface.ts).
   if (session) writeFileSync(join(dir, 'flags', session), String(Date.now()), { mode: 0o600 })
-  const port = await ensureService(dir, env, spawnServer)
+  const port = await ensureService(dir, env, spawnServer, version)
   if (!port || !hook) return port ? 'started' : 'no service'
   const token = readText(join(dir, 'token'))
   await fetch(`http://127.0.0.1:${port}/v1/hook/claude`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ms-token': token ?? '' }, body: input, signal: AbortSignal.timeout(1000) }).catch(() => undefined)

@@ -8,7 +8,8 @@ import { applyRunbooks } from '../runbook/runbook.mjs'
 
 // The surface: the goal line, then one card per open outcome, drawn by its shape (page glue "Outcome").
 export const COMPONENTS = [
-  { id: 'root', component: 'Column', children: ['goal', 'outcomes'] },
+  { id: 'root', component: 'Column', children: ['update', 'goal', 'outcomes'] },
+  { id: 'update', component: 'Text', variant: 'update', text: { path: '/session/updateLine' } },
   { id: 'goal', component: 'Text', variant: 'goal', text: { path: '/session/goalLine' } },
   { id: 'outcomes', component: 'Column', children: { componentId: 'outcome', path: '/outcomes' } },
   { id: 'outcome', component: 'Outcome' },

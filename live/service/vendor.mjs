@@ -18,6 +18,9 @@ export const PARTS = {
   'tabs/current': name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
   'tabs/runbook': name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
   'tabs/timeline': name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
+  'tabs/prs': name => name === 'prs.mjs',
+  'tabs/watches': name => name === 'watches.mjs',
+  port: name => name === 'update.mjs',
 }
 
 export function vendor(target = TARGET) {
