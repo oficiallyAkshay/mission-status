@@ -112,7 +112,7 @@ jobs:
       # a writer's own CLI run fires no hook, and the gallery draws all 20 catalog components. Node 22 runs the
       # protocol's TypeScript files directly.
       - name: live view tests
-        run: node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs live/tabs/tabs.test.mjs
+        run: node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs live/tabs/tabs.test.mjs live/adapters/adapters.test.mjs
       # The engine is a tool, not a dependency of the plugin, so it has no
       # lockfile here; its exact version is pinned in CLAUDE_CODE_VERSION.
       - name: install the engine

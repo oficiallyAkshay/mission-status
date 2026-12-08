@@ -9,6 +9,7 @@ A live HTML view of a coding session, drawn from A2UI messages. Work in progress
 | `page/` | The page shell (`shell.html`, `shell.mjs`, `shell.css`), the runtime that applies A2UI messages and draws surfaces (`render.mjs`), the component registry (`registry.mjs`), the glue from the view model to surfaces (`glue.mjs`) and the template store (`templates.mjs`). |
 | `catalog/` | The component catalog `mission-status/v1`: 5 atoms, 5 molecules and 10 organisms, each a schema and a drawing the page registers in place of its fallback (`registerCatalog`), the basic components it re-exports, and `componentCheck` for the writer check. `node live/catalog/gallery.mjs > gallery.html` writes a gallery of all 20 in light and dark from made-up data. |
 | `service/` | The live service: one per machine on 127.0.0.1 from port 47800. It takes the hooks' events, redacts them, keeps them 7 days, folds them into each session's view and streams A2UI messages to the page. `start.mjs` is the plugin's SessionStart hook; `vendor.mjs` copies what the service runs into the plugin. |
+| `adapters/` | The route for Codex, Gemini CLI, Cursor and Copilot CLI. Each app's hooks run `shim.mjs <app>`, which maps the app's hook JSON to one event (the app's folder holds its mapper and a hook config to copy, with `/path/to/mission-status` replaced by this checkout's path), starts the service when none answers, posts the event and opens the session's page once in the system browser. `COVERAGE` in `protocol/events.ts` says which events each app gives and lacks, and whether a real session has checked it. |
 | `writer/` | The model writers: prompts, the Decider, the CLI runner that runs with `MS_LIVE_WRITER=1`, and the check of every writer answer. |
 | `tabs/` | The Current, Timeline and Runbook tabs: each tab's components, and the rules for its data. Current holds only open outcomes (a done or ruled-out one moves to `closed`); Timeline only appends, one verb per entry; Runbook takes the pane's runbooks. |
 
@@ -28,7 +29,7 @@ sets. It carries a copy of the service, the protocol and the page: after a chang
 ## Progress parity (Current)
 
 While the pane is installed, its update-tool calls reach the service in the PreToolUse hook payloads. Current reads
-them as a hint (fixed rule 3 of the plan) and draws the pane's Progress as one card per stage. `live/tabs/tabs.test.mjs`
+them as a hint (fixed rule 3 of the plan) and draws the pane's Progress as one card per stage. `live/tabs/tabs.test.mjs live/adapters/adapters.test.mjs`
 checks each row below from a hook payload to the drawn page.
 
 | Progress row | In Current | Status |
@@ -40,5 +41,5 @@ checks each row below from a hook payload to the drawn page.
 | Timers | A running item ticks from when it went in progress, and a running stage from when the stage number reached it. Both tick in the page. | Met |
 | Item CI, sub-sub-steps, links, ticket, panels | Not drawn in Current. | Dropped: PRs and Watches carry CI (WS5) |
 
-Tests: `node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs live/tabs/tabs.test.mjs` (Node 22.18 or later, which runs the
+Tests: `node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs live/tabs/tabs.test.mjs live/adapters/adapters.test.mjs` (Node 22.18 or later, which runs the
 protocol's TypeScript files directly).
