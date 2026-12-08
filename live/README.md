@@ -29,7 +29,7 @@ sets. It carries a copy of the service, the protocol and the page: after a chang
 ## Progress parity (Current)
 
 While the pane is installed, its update-tool calls reach the service in the PreToolUse hook payloads. Current reads
-them as a hint (fixed rule 3 of the plan) and draws the pane's Progress as one card per stage. `live/tabs/tabs.test.mjs live/adapters/adapters.test.mjs`
+them as a hint (fixed rule 3 of the plan) and draws the pane's Progress as one card per stage. `live/tabs/tabs.test.mjs`
 checks each row below from a hook payload to the drawn page.
 
 | Progress row | In Current | Status |
