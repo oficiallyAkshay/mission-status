@@ -86,11 +86,12 @@ const DEFAULTS = {
   DecisionRows: p => n('ul', 'ms-items', rowsOf(p)),
 
   // Page glue: one open outcome in a stage card, its body drawn by its shape, an organism name or a saved template.
+  // A running outcome's timer ticks from when it opened.
   Outcome: (p, kit, scope) => {
     const shape = scope?.shape
     const body = typeof shape === 'string' ? kit.part(shape, scope) : shape && typeof shape === 'object' ? kit.template(text(shape.template), scope) : null
     return n('section', 'ms-card ms-stage', [
-      n('header', 'ms-head', [statusIcon(scope?.status), n('h3', 'ms-title', [text(scope?.title)])]),
+      n('header', 'ms-head', [statusIcon(scope?.status), n('h3', 'ms-title', [text(scope?.title)]), scope?.status === 'running' ? timer(scope.openedAt) : null]),
       scope?.gate ? n('p', 'ms-gate', [text(scope.gate)]) : null,
       body,
       scope?.source ? n('p', 'ms-source', [text(scope.source)]) : null,

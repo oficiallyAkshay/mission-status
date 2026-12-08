@@ -1,5 +1,5 @@
 // An installed plugin gets only its own folder, so the live plugin carries a copy of the service and what it runs:
-// the protocol, the page and the writer guard. This writes that copy; CI fails when the copy differs from a fresh one.
+// the protocol, the page, the tabs and the writer guard. This writes that copy; CI fails when the copy differs from a fresh one.
 // usage: node live/service/vendor.mjs
 
 import { cpSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
@@ -15,6 +15,9 @@ export const PARTS = {
   service: name => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && name !== 'vendor.mjs',
   page: name => ['glue.mjs', 'render.mjs', 'registry.mjs', 'shell.html', 'shell.css', 'shell.mjs'].includes(name),
   writer: name => name === 'guard.mjs',
+  'tabs/current': name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
+  'tabs/runbook': name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
+  'tabs/timeline': name => name.endsWith('.mjs') && !name.endsWith('.test.mjs'),
 }
 
 export function vendor(target = TARGET) {
