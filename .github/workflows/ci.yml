@@ -100,6 +100,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+      # The live view's page and writers: a writer's new card, column or composed part draws from data alone, and
+      # a writer's own CLI run fires no hook. Node 22 runs the protocol's TypeScript files directly.
+      - name: live view tests
+        run: node --test live/page/page.test.mjs live/writer/writer.test.mjs
       # The engine is a tool, not a dependency of the plugin, so it has no
       # lockfile here; its exact version is pinned in CLAUDE_CODE_VERSION.
       - name: install the engine
