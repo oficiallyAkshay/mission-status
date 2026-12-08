@@ -1,0 +1,1 @@
+{ "name": "mission-status-live", "version": "0.1.0", "description": "Opens a live HTML view of the session in the desktop app's browser pane, fed by the session's own hooks", "license": "MIT", "network": { "hosts": ["127.0.0.1", "127.0.0.1:47800"] } }
