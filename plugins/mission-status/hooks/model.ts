@@ -1,4 +1,4 @@
-import type { CardLink, Count, Hypothesis, HypothesisState, Item, ItemStatus, StepEntry, Summary, Task, Ticket, Runbook, RunbookStatus, RunbookStep, AgentWatch } from '../types'
+import type { CardLink, Count, Goal, Hypothesis, HypothesisState, Item, ItemStatus, StepEntry, Summary, Task, Ticket, Runbook, RunbookStatus, RunbookStep, AgentWatch } from '../types'
 
 
 // Templates: quick choices of stage lists. The model picks one that fits the session, or writes its own stages
@@ -571,6 +571,58 @@ const PANE_ID = /^task:/i
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isText = (v: unknown) => typeof v === 'string' && v.trim() !== ''
+
+// The goals of the row above the chat box: at most this many lines.
+export const MAX_GOALS = 6
+
+// The agent's goals applied to the stored ones. A goal keeps, by its name, the time the row first saw it and the items
+// closed since then: an item closes when left goes down, less any items the total gained in the same update.
+export function mergeGoals(old: Goal[], raw: unknown[], at: number): Goal[] {
+  const out: Goal[] = []
+  for (const r of raw) {
+    if (!isObj(r)) continue
+    const name = str(r.name)
+    const sent = num(r.left)
+    if (name === null || sent === undefined || sent < 0 || out.some(g => g.name === name)) continue
+    const left = Math.round(sent)
+    const total = num(r.of)
+    const of = total === undefined ? null : Math.max(Math.round(total), left)
+    const was = old.find(g => g.name === name)
+    const active = r.active === true
+    const about = str(r.about)
+    if (was === undefined) {
+      out.push({ name, left, of, firstAt: at, closed: 0, lastCloseAt: null, active, about })
+      continue
+    }
+    const closes = was.left - left + (of !== null && was.of !== null ? of - was.of : 0)
+    out.push({ name, left, of, firstAt: was.firstAt, closed: was.closed + Math.max(0, closes), lastCloseAt: closes > 0 ? at : was.lastCloseAt, active, about })
+  }
+  return out.slice(0, MAX_GOALS)
+}
+
+// The goals tool's input checked: the errors, or none.
+export function checkGoals(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return ['goals must be a list']
+  if (raw.length > MAX_GOALS) return [`at most ${MAX_GOALS} goals show`]
+  const errors: string[] = []
+  raw.forEach((g, k) => {
+    if (!isObj(g) || !isText(g.name)) return void errors.push(`goals[${k}] needs name`)
+    if (!isNum(g.left) || (g.left as number) < 0) errors.push(`goals[${k}].left must be a number from 0`)
+    if (g.of !== undefined && g.of !== null && !isNum(g.of)) errors.push(`goals[${k}].of must be a number`)
+    if (g.about !== undefined && g.about !== null && typeof g.about !== 'string') errors.push(`goals[${k}].about must be text`)
+  })
+  return errors
+}
+
+// When the goal's last item closes, at the pace its items closed from the time the row first saw it up to now: time
+// with no close slows the pace, so the ETA moves later and is never in the past. null when nothing measures it yet
+// (no item closed) or nothing is left.
+export function goalEta(g: Goal, at: number): number | null {
+  if (g.left === 0 || g.closed === 0 || g.lastCloseAt === null) return null
+  const until = Math.max(at, g.lastCloseAt)
+  if (until <= g.firstAt) return null
+  return Math.round(until + (g.left * (until - g.firstAt)) / g.closed)
+}
 const isNum = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
 
 // A steps list: at most MAX_SUB entries, each a name or { name, steps?, status?, note? } (nested to MAX_DEPTH).

@@ -1,0 +1,335 @@
+import { atom, read, update } from 'claude-code'
+import type { EngineInterface, On, RenderChildren } from 'claude-code'
+import { GOAL_METER_W, LIVE_H, goalMeterSvg, liveWordSvg, liveWordWidth } from './bars'
+import { argsOf, checkGoals, goalEta, mergeGoals, refusalOf } from './model'
+import type { Goal, GoalAct } from '../types'
+
+// The goal row: one line per goal of the session, in the band above the chat box, so the counts show with no pane.
+// Its own tool and its own stored value: the row needs no start of the pane. It draws only what the agent's last goals
+// call holds; the ETA is a clock time worked out from how fast the goal's items closed (goalEta), so nothing ticks.
+// Under the goal in work, an action line says in one word what the session and each helper do now (Thinking, Coding,
+// Testing...) and for how long, counted each second; with more than one at work they take turns every ACTOR_S seconds,
+// and a new word slides in. It shows only while a turn runs. The last line says how fresh the counts are, also counted.
+const goalsAtom = atom({ plugin: 'mission-status', key: 'goals' } as const, [] as Goal[])
+const goalsAtAtom = atom({ plugin: 'mission-status', key: 'goalsAt' } as const, 0)
+const actsAtom = atom({ plugin: 'mission-status', key: 'goalActs' } as const, [] as GoalAct[])
+// The age of the counts as shown ("12s ago"): the ager writes it only when the text changes, so the row redraws once a
+// second for the first minute and once a minute after that.
+const ageAtom = atom({ plugin: 'mission-status', key: 'goalAge' } as const, '')
+// The second the clock is at while a turn runs: each write redraws the action line's timer.
+const secondAtom = atom({ plugin: 'mission-status', key: 'goalSecond' } as const, 0)
+const turnOpen = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, false as boolean)
+const now = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
+
+// Below this many cells the meter goes and the name, the count and the ETA stay.
+export const METER_MIN_COLUMNS = 56
+const METER_COLUMNS = 11
+const COUNT_COLUMNS = 10
+const ETA_COLUMNS = 12
+// An actor with no new action for ACT_KEEP_MS leaves the action line; actors take turns every ACTOR_S seconds.
+export const ACT_KEEP_MS = 90_000
+export const ACTOR_S = 3
+const MAX_ACTS = 4
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const dayOf = (at: number) => new Date(at).toDateString()
+const weekday = (at: number) => new Date(at).toLocaleDateString([], { weekday: 'short' })
+
+// The words of one goal's line, kept apart from the drawing so a test reads them as a person does.
+export type GoalLine = { name: string; about: string | null; count: string; eta: string; state: 'open' | 'done' | 'unknown'; done: number; of: number | null; active: boolean }
+export function goalLineOf(g: Goal, at: number): GoalLine {
+  const done = g.of === null ? 0 : g.of - g.left
+  const active = g.active === true
+  if (g.left === 0) return { name: g.name, about: g.about ?? null, count: 'Done', eta: '', state: 'done', done, of: g.of, active: false }
+  // The column header says Left, so the cell is the figure alone.
+  const count = g.of === null ? `${g.left}` : `${g.left} of ${g.of}`
+  const eta = goalEta(g, at)
+  // No close yet: no pace, so the ETA cell stays empty rather than repeat a word on every line.
+  if (eta === null) return { name: g.name, about: g.about ?? null, count, eta: '–', state: 'unknown', done, of: g.of, active }
+  const day = at > 0 && dayOf(eta) !== dayOf(at) ? `${eta - at < 7 * DAY_MS ? weekday(eta) : new Date(eta).toLocaleDateString()} ` : ''
+  return { name: g.name, about: g.about ?? null, count, eta: `${day}${clock(eta)}`, state: 'open', done, of: g.of, active }
+}
+
+// The goal the live line sits under: each goal the agent marked active, else the first goal with items left.
+export function liveGoals(goals: readonly Goal[]): Set<string> {
+  const marked = goals.filter(g => g.active === true && g.left > 0)
+  const first = goals.find(g => g.left > 0)
+  return new Set((marked.length > 0 ? marked : first === undefined ? [] : [first]).map(g => g.name))
+}
+
+// What a tool call does, as one plain word: the kind of work, never the command. null for bookkeeping calls.
+export function verbOf(tool: string, input: Record<string, unknown>): string | null {
+  if (tool === 'ToolSearch' || tool.startsWith('mcp__ccd_') || tool.startsWith('mcp__mission-status__')) return null
+  switch (tool) {
+    case 'Edit':
+    case 'MultiEdit':
+    case 'Write':
+    case 'NotebookEdit':
+      return 'Coding'
+    case 'Read':
+    case 'Grep':
+    case 'Glob':
+    case 'LS':
+      return 'Reading'
+    case 'Agent':
+    case 'Task':
+      return 'Delegating'
+    case 'WebSearch':
+    case 'WebFetch':
+      return 'Researching'
+    case 'AskUserQuestion':
+      return 'Waiting for you'
+    case 'Skill':
+      return 'Planning'
+    case 'Bash': {
+      const said = `${String(input.command ?? '')} ${String(input.description ?? '')}`.toLowerCase()
+      if (/\btests?\b|\bjest\b|\bvitest\b|\bpytest\b|--test\b/.test(said)) return 'Testing'
+      if (/\b(tsc|build|compile|validate|lint|check)\b/.test(said)) return 'Building'
+      if (/\bgit (push|commit)\b|\bgh pr\b|\bship\b/.test(said)) return 'Shipping'
+      return 'Running'
+    }
+  }
+  if (tool.startsWith('mcp__Claude_Browser__') || tool.startsWith('mcp__claude-in-chrome__') || tool.startsWith('mcp__computer-use__')) return 'Browsing'
+  return 'Working'
+}
+
+// The action line's list after one action: one entry per actor, the newest first, none older than ACT_KEEP_MS. An
+// actor that keeps the same word keeps the time it started, so the timer counts the whole stretch.
+export function withAct(acts: readonly GoalAct[], act: { who: string | null; text: string; at: number }): GoalAct[] {
+  const was = acts.find(a => a.who === act.who)
+  const since = was !== undefined && was.text === act.text ? was.since : act.at
+  return [{ ...act, since }, ...acts.filter(a => a.who !== act.who && act.at - a.at < ACT_KEEP_MS)].slice(0, MAX_ACTS)
+}
+
+// A stretch of time as the timer shows it: 8s, 1m 12s, 1h 4m.
+export function spanText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ${s % 60}s`
+  return `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+// What the action line shows at this second: one actor at a time, the session first, each for ACTOR_S seconds.
+export function liveAct(acts: readonly GoalAct[], at: number): { word: string; time: string } | null {
+  const fresh = acts.filter(a => at - a.at < ACT_KEEP_MS)
+  if (fresh.length === 0) return null
+  const ordered = [...fresh].sort((a, b) => (a.who === null ? -1 : b.who === null ? 1 : 0))
+  const act = ordered[Math.floor(at / 1000 / ACTOR_S) % ordered.length] as GoalAct
+  return { word: act.who === null ? act.text : `${act.who}: ${act.text}`, time: spanText(at - act.since) }
+}
+
+// How long ago the counts came: seconds for the first minute, then minutes, then hours and minutes.
+export function ageText(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s}s ago`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ago`
+  return `${Math.floor(m / 60)}h ${m % 60}m ago`
+}
+
+// The freshness line: live while a turn runs, else how old the counts are and what the next ones wait for.
+export function freshText(isWorking: boolean, age: string): string {
+  if (isWorking) return age === '' ? 'Live' : `Live · updated ${age}`
+  return age === '' ? 'Waits for the next turn' : `Updated ${age} · waits for the next turn`
+}
+
+// The ager: one clock while the row has goals, for the age and the action line's timer; it stops when the row is hidden.
+let ager: { cancel(): void } | null = null
+async function startAger($: EngineInterface): Promise<void> {
+  const step = async () => {
+    const at = await read($, goalsAtAtom).catch(() => 0)
+    const shown = (await read($, goalsAtom).catch(() => [])).length > 0
+    if (!shown || at === 0) {
+      ager?.cancel()
+      ager = null
+      await update($, ageAtom, () => '').catch(() => undefined)
+      return
+    }
+    const t = Date.now()
+    const text = ageText(t - at)
+    if ((await read($, ageAtom).catch(() => '')) !== text) await update($, ageAtom, () => text).catch(() => undefined)
+    // While a turn runs the action line's timer moves each second.
+    if (await read($, turnOpen).catch(() => false)) await update($, secondAtom, () => Math.floor(t / 1000)).catch(() => undefined)
+  }
+  await step()
+  if (ager === null && (await read($, goalsAtom).catch(() => [])).length > 0) ager = $.clock.every(1000, () => void step())
+}
+
+// A reload or a new start: the ager comes back for a row that still has goals.
+export async function resumeAger($: EngineInterface): Promise<void> {
+  ager?.cancel()
+  ager = null
+  await startAger($)
+}
+
+export const GOALS_TOOL = 'mcp__mission-status__goals'
+// The row is the default mode: every interactive session gets this rule; the pane is the other mode, by /mission-status.
+export const GOALS_RULE_ID = 'mission-status:goals'
+export const GOALS_RULE =
+  'Goal row: when the work has goals with items you can count, keep the row above the chat box current with ' +
+  'mcp__mission-status__goals. Send every goal each time a count moves: name, about (one short sentence on what it ' +
+  'delivers), left, of, and active on the goal the work is on now. Send no ETA: the row works it out. Send [] when the ' +
+  'work is done. A short answer with nothing to count needs no row.'
+export const GOALS_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = {
+  name: 'goals',
+  description:
+    'The goal row above the chat box: the goals of this session, one line each, the items left of a total. Send the ' +
+    'whole list each time a count moves; [] hides the row. name is a plain outcome in Title Case, one to four words, ' +
+    'never an id. about is one short sentence on what the goal delivers, under its name. left is the items still to ' +
+    'do; of is the total, when a fixed total exists. active marks the goal the ' +
+    'work is on now: the live line of what the session and its helpers do shows under it. The row works out each ETA ' +
+    'from how fast items close, so send no time. It needs no pane.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      goals: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { name: { type: 'string' }, about: { type: 'string' }, left: { type: 'number' }, of: { type: 'number' }, active: { type: 'boolean' } },
+          required: ['name', 'left'],
+        },
+      },
+    },
+    required: ['goals'],
+  },
+}
+
+// Registered at every session start: the row works in a session that never starts the pane.
+export async function registerGoalsTool($: EngineInterface): Promise<void> {
+  await $.tool.register(GOALS_SCHEMA)
+  await resumeAger($)
+}
+
+const helperNames = new Map<string, string>()
+
+async function noteAct($: EngineInterface, agentId: string | undefined, text: string | null): Promise<void> {
+  try {
+    if (text === null || (await read($, goalsAtom)).length === 0) return
+    const who = agentId === undefined ? null : await helperName($, agentId)
+    const at = Date.now()
+    await update($, actsAtom, acts => withAct(acts ?? [], { who, text, at }))
+  } catch {}
+}
+
+async function helperName($: EngineInterface, agentId: string): Promise<string> {
+  const known = helperNames.get(agentId)
+  if (known !== undefined) return known
+  const found = (await $.agent.list().catch(() => [])).find(a => a.id === agentId)
+  const name = found?.description?.trim() || 'Helper'
+  helperNames.set(agentId, name)
+  return name
+}
+
+export function registerBand(on: On): void {
+  on('tool.call', { tool: GOALS_TOOL }, async ($, e) => {
+    const args = argsOf(e as unknown as Record<string, unknown>)
+    const errors = checkGoals(args.goals)
+    if (errors.length > 0) return { deny: refusalOf(errors) }
+    const at = Date.now()
+    const written = await update($, goalsAtom, old => mergeGoals(old ?? [], args.goals as unknown[], at))
+    await update($, goalsAtAtom, () => at)
+    await startAger($)
+    const lines = (written ?? []).map(g => goalLineOf(g, at))
+    return { result: lines.length === 0 ? 'The goal row is hidden.' : `The goal row shows: ${lines.map(l => `${l.name}: ${l.count}${l.eta === '' ? '' : ` · ${l.eta}`}`).join('; ')}.` }
+  })
+
+  // Every tool call of the session and its helpers sets that actor's word; nothing else changes.
+  on('tool.call', { tool: /^(?!mcp__mission-status__goals$)/ }, async ($, e, next) => {
+    await noteAct($, e.agentId, verbOf(String(e.tool), argsOf(e as unknown as Record<string, unknown>)))
+    return next(e)
+  }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
+
+  // Each model request of a turn, the session's or a helper's: that actor is thinking until its next tool call.
+  on('turn.step', async function* ($, e, next) {
+    await noteAct($, e.agentId, 'Thinking')
+    return yield* next(e)
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const goals = await read($, goalsAtom)
+    if (e.props.hasSurvey || goals.length === 0) return next(e)
+    const at = Math.max(await read($, now), Date.now())
+    const lines = goals.map(g => goalLineOf(g, at))
+    const live = liveGoals(goals)
+    const isWorking = e.props.isWorking || (await read($, turnOpen))
+    // Read so the timer redraws each second while a turn runs.
+    const second = await read($, secondAtom)
+    const doing = isWorking ? liveAct(await read($, actsAtom), Math.max(at, second * 1000)) : null
+    const fresh = freshText(isWorking, await read($, ageAtom))
+    const hasMeter = e.props.bodyColumns >= METER_MIN_COLUMNS
+    const ui = $.ui.resolve(e)
+    const { Box, Text } = ui
+    const Svg = 'Svg' in ui ? ui.Svg : null
+    // The meter: the pane's segmented bar where a surface draws pictures, else the same marks in text.
+    const meter = (l: GoalLine) => {
+      if (l.of === null) return null
+      if (Svg !== null) return <Svg source={goalMeterSvg(l.done, l.of)} alt={`${l.done} of ${l.of} done`} width={GOAL_METER_W} height={6} />
+      const cells = Math.min(l.of, 10)
+      const full = Math.round((cells * l.done) / l.of)
+      return <Text color={l.state === 'done' ? 'success' : 'suggestion'}>{'▰'.repeat(full)}<Text color="subtle">{'▱'.repeat(cells - full)}</Text></Text>
+    }
+    // One row shape for the header and every goal, so the columns line up.
+    const cells = (name: RenderChildren, bar: RenderChildren, left: RenderChildren, eta: RenderChildren) => (
+      <Box flexDirection="row" alignItems="center" columnGap={2}>
+        <Box flexGrow={1} flexShrink={1} minWidth={8}>{name}</Box>
+        {hasMeter ? <Box width={METER_COLUMNS} alignItems="center">{bar}</Box> : null}
+        <Box width={COUNT_COLUMNS} justifyContent="flex-end">{left}</Box>
+        <Box width={ETA_COLUMNS} justifyContent="flex-end">{eta}</Box>
+      </Box>
+    )
+    const head = (text: string) => (
+      <Text size="caption" color="subtle" weight="medium">
+        {text}
+      </Text>
+    )
+    return (
+      <Box flexDirection="column" paddingX={1} rowGap={1}>
+        {cells(head('Goal'), head('Progress'), head('Left'), head('ETA'))}
+        {lines.map(l => (
+          <Box key={l.name} flexDirection="column">
+            {cells(
+              <Text wrap="truncate-end" color={l.state === 'done' ? 'subtle' : 'text'} weight="medium">
+                {l.name}
+              </Text>,
+              meter(l),
+              <Text tabular color={l.state === 'done' ? 'success' : 'text'}>
+                {l.count}
+              </Text>,
+              <Text tabular color="subtle">
+                {l.eta}
+              </Text>,
+            )}
+            {l.about === null ? null : (
+              <Text size="caption" color="subtle" wrap="truncate-end">
+                {l.about}
+              </Text>
+            )}
+            {doing !== null && live.has(l.name) ? (
+              <Box flexDirection="row" alignItems="center" columnGap={1}>
+                {Svg !== null ? (
+                  <Svg source={liveWordSvg(doing.word)} alt={doing.word} width={liveWordWidth(doing.word)} height={LIVE_H} />
+                ) : (
+                  <Text size="caption" color="suggestion">
+                    {doing.word}
+                  </Text>
+                )}
+                <Text size="caption" color="subtle" tabular>
+                  {doing.time}
+                </Text>
+              </Box>
+            ) : null}
+          </Box>
+        ))}
+        <Box justifyContent="flex-end">
+          <Text size="caption" color="subtle">
+            {isWorking ? <Text color="success">{'● '}</Text> : null}
+            {fresh}
+          </Text>
+        </Box>
+      </Box>
+    )
+  })
+}
