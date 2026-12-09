@@ -56,8 +56,14 @@ const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const str = v => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null)
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1)
-const idOf = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'item'
-const ITEM_STATES = ['done', 'now', 'next', 'failed', 'needs']
+// The pane's id rule and item states (plugins/mission-status/hooks/model.ts, idOf and keyOf).
+const keyOf = text => {
+  let hash = 5381
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  return (hash >>> 0).toString(36)
+}
+export const idOf = name => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `item-${keyOf(name)}`
+export const ITEM_STATES = ['done', 'now', 'next', 'failed', 'needs']
 
 function asItem(o) {
   const name = str(o?.name)

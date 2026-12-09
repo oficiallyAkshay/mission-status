@@ -43,6 +43,8 @@ Read this before the first look change: a headless browser shows none of it. A t
 - A change is "live" or "ready to test" only when `scripts/sync-dev.sh --read-back <dev-mods session folder>` exits zero. A test session runs it at its start, and again after each copy in a later turn, as the app reloads the copy when the turn ends. The copied pane shows its version and commit; a release shows no stamp.
 - Dev copy: turn the installed copy off first (`scripts/sync-dev.sh <dev-mods session folder>` refuses while it is on and prints the commands), load the plugin-authoring skill in the session, and confirm the dev folder is watched: the pane reloads after the copy. `bash tests/sync-dev.test.sh` tests the refusal.
 - `ui.find` ignores `alt` and `href`: use `findAll` and filter in the test.
+- The plugin's test files share the mounted pane (`PANE`, `pane()`) and the update call (`send`, `sendWith()`) from `plugins/mission-status/tests/fixtures.ts`.
+- A pane rule copied by hand into `live/` or `site/` is listed in `tests/parity.test.mjs`, which fails when a copy differs from the pane. Add a row there for each new copy.
 - Tests that advance many minutes of virtual time set `timeoutMs`.
 
 ## Pull requests

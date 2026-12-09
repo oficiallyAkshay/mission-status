@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Helper, ItemCi, Job, Live, LiveRuns, Panel, PrRecord, Summary } from '../types'
 import { nowOf } from './store'
-import { byteLength, unionRefs } from './model'
+import { byteLength, CI_FAILING, CI_RUNNING, keyOf, unionRefs } from './model'
 import { mergePanels } from './panels'
 import { applyOutput, isWatchJob } from './watches'
 
@@ -165,12 +165,6 @@ export function prRecordOf(ref: string, o: Record<string, unknown>, at: number):
   }
 }
 
-// A short key of a text, so a summary is made again only when the title or the description changes.
-export function keyOf(text: string): string {
-  let hash = 5381
-  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
-  return (hash >>> 0).toString(36)
-}
 
 // The summary until Haiku's is ready, and where the marker is off: the description's first two sentences, as plain
 // text. A sentence ends at . ! or ? followed by a space and a capital letter or the end, so "0.12.0" or "machine.ts"
@@ -208,8 +202,8 @@ export function ciOf(rollup: Record<string, unknown>[]): ItemCi {
   const time = (v: unknown) => (typeof v === 'string' && !v.startsWith('0001') ? Date.parse(v) : NaN)
   const starts = rollup.map(c => time(c.startedAt)).filter(Number.isFinite)
   const ends = rollup.map(c => time(c.completedAt)).filter(Number.isFinite)
-  const running = rollup.some(c => ['', 'PENDING', 'QUEUED', 'IN_PROGRESS', 'EXPECTED'].includes(word(c)))
-  const failing = rollup.some(c => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED'].includes(word(c)))
+  const running = rollup.some(c => CI_RUNNING.includes(word(c)))
+  const failing = rollup.some(c => CI_FAILING.includes(word(c)))
   return {
     state: running ? 'running' : failing ? 'failing' : 'passing',
     start: starts.length > 0 ? Math.min(...starts) : null,

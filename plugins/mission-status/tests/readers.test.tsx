@@ -3,6 +3,7 @@ import { CONFIRM_MS, QUIET_MS, RECORD_LINES, resetMarker } from '../hooks/marker
 import { branchesIn, prRefsInTranscript } from '../hooks/model'
 import { ciNamed, ciOf, prRecordOf, summaryOf } from '../hooks/readers'
 import { unionRefs } from '../hooks/register'
+import { PANE, sendWith } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -12,12 +13,6 @@ import { unionRefs } from '../hooks/register'
 const svgAlt = async (ui: { findAll: (q: { type: string }) => Promise<{ props?: Record<string, unknown> }[]> }, alt: RegExp) =>
   (await ui.findAll({ type: 'Svg' })).find(x => alt.test(String(x.props?.alt ?? '')))
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 type World = {
   git?: 'ok' | 'missing' | 'norepo'
@@ -103,8 +98,9 @@ async function boot($: any, on: any, w: World, entries: Record<string, unknown> 
   await clock.settle()
   return { clock, calls, store }
 }
+const sendBuild = sendWith({ project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Test'] })
 const send = async ($: any, clock: { settle: () => Promise<void> }, args: Record<string, unknown> = {}) => {
-  await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Test'], ...args } as never)
+  await sendBuild($, args)
   await clock.settle()
 }
 
@@ -188,6 +184,7 @@ test('item CI: the checks of an item pull request give its state and run time', 
   expect(running.state).toBe('running')
   expect(running.end).toBe(null)
   expect(ciOf([{ status: 'COMPLETED', conclusion: 'FAILURE', startedAt: t0, completedAt: t0 }]).state).toBe('failing')
+  expect(ciOf([{ status: 'COMPLETED', conclusion: 'STARTUP_FAILURE', startedAt: t0, completedAt: t0 }]).state).toBe('failing')
 })
 
 test('background cut: with the pane closed, git is not read, and GitHub only for the pull requests', async ($, on) => {
@@ -217,12 +214,6 @@ test('background cut: with the pane closed, git is not read, and GitHub only for
 {
 // Track C: one record per pull request feeds the item chip, the PRs tab and the Deploy count.
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 type World = {
   // gh pr view answers, by owner/name#number.
@@ -301,7 +292,7 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
   const views = (ref: string) => gh.filter(a => a[2] === 'view' && `${a[a.indexOf('-R') + 1]}#${a[3]}` === ref).length
   return { clock, gh, git, views, store }
 }
-const send = ($: any, args: Record<string, unknown> = {}) => $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Deploy'], ...args } as never)
+const send = sendWith({ project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Deploy'] })
 const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command } as never)
 const run = async (clock: any, ms: number) => {
   for (let k = 0; k < ms / 5_000; k++) await clock.advance(5_000)
@@ -840,12 +831,6 @@ test('the live record keeps each pull request once, in its record', async ($, on
 {
 // The data layer: reads, the transcript scan, the hooks' registration and the background cut.
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 const OPEN_PR = { number: 7, state: 'OPEN', url: 'https://github.com/o/r/pull/7', title: 'Add the card', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'CLEAN', statusCheckRollup: [{ conclusion: 'SUCCESS' }] }
 
@@ -954,7 +939,7 @@ async function boot($: any, on: any, w: World, extra: (on: any) => void = () => 
   await clock.settle()
   return { clock, calls, store, stored }
 }
-const send = ($: any, args: Record<string, unknown> = {}) => $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Test'], ...args } as never)
+const send = sendWith({ project: 'P', stage: 'build', phase: 1, phases: ['Plan', 'Build', 'Test'] })
 const text = async (ui: any, re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text
 // Advances the clock in 5 s steps, as the plugin's own tick runs.
 const run = async (clock: any, ms: number) => {

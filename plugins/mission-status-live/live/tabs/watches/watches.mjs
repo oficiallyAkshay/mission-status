@@ -12,13 +12,13 @@ export const PANE_UPDATE_TOOL = 'mcp__mission-status__update'
 // How much of a file one read takes.
 export const CHUNK = 256 * 1024
 
-const SHAPES = ['until', 'stream', 'trend']
+export const SHAPES = ['until', 'stream', 'trend']
 const asText = v => (typeof v === 'string' ? v : JSON.stringify(v ?? ''))
 
 // ── A: the output-line protocol, one per line, with an optional "[time] " prefix ──
 //   WATCH: until|stream|trend [name]   HIT: <text>   VALUE: <number> [text]   PROGRESS: <text>   DONE: <text>
 //   PANEL: <JSON>   (a Dashboard entry: the job feeds a panel and is not a watch by its command alone)
-const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
+export const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
 
 function hit(j, text, at) {
   const next = { ...j, hits: j.hits + 1, last: text.slice(0, 160) || j.last, shape: j.shape ?? 'stream' }

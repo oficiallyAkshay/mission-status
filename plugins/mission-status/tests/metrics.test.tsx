@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { expand } from '../hooks/doc'
 import { clean, COMMON, CONSENT_KEY, ENDPOINT, EVENTS, FLUSH_MS, hashOf, ID_KEY, isProgressAsk, KEY, NOTICE_KEY, PROGRESS_WORDS, renderErrorCode, SECRET_KEY, updateEvent, updateFailedCode, uuid4 } from '../hooks/metrics'
 import { asks, bound } from '../hooks/quiet'
+import { pane, PANE } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -370,7 +371,6 @@ test('render and pane_shown: each drawing of the pane is counted; a real-work se
   const w = await start($, on, { store: consented })
   await work($, 5)
   await tool($, 'mcp__mission-status__update', { project: 'P', stage: 'build', phase: 0 })
-  const PANE = { plugin: 'mission-status', component: 'Pane', requestId: 'progress', props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } }
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.unmount()
   const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -599,7 +599,6 @@ async function busySession($: any, on: any): Promise<World> {
   })
   await tool($, 'Edit', { file_path: '/Users/someone/private-repo/src/a.ts', old_string: 'a', new_string: 'b' })
   await prompt($, `status of https://github.com/someone/private-repo/pull/42?`)
-  const PANE = { plugin: 'mission-status', component: 'Pane', requestId: 'progress', props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } }
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.unmount()
   await minute(w)
@@ -785,10 +784,10 @@ test('metrics: /pane-metrics off turns the session off even if the store write f
 
 test('F28 metrics: pane_shown is kept as sent in the stored session', async ($, on) => {
   const w = await metricsStart($, on, { store: consented })
-  const PANE = { plugin: 'mission-status', component: 'Pane', requestId: 'progress', props: { title: 'x', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} }, surface: 'desktop' } as const
+  const DESKTOP = { ...pane(60), surface: 'desktop' } as const
   await work($, 5)
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 0 } as never)
-  const ui = await $.ui.mount(PANE as never)
+  const ui = await $.ui.mount(DESKTOP as never)
   await ui.unmount()
   await w.clock.advance(FLUSH_MS + 1)
   const kept = w.state.filter(x => x.key === 'metricsSession').at(-1)?.value as { paneSent?: boolean } | undefined

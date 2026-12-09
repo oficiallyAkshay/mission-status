@@ -6,6 +6,7 @@ import { addJob, applyWakeup, hostOf, jobsAtTurnEnd, settleRuns, stopJob } from 
 import { UPDATE_SCHEMA } from '../hooks/update-schema'
 import { applyNotifications, applyOutput, isWatchItem, jobName, spark, trendWord, watchRows } from '../hooks/watches'
 import { type Item, type Summary, type Task } from '../types'
+import { pane, PANE, send } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -16,12 +17,6 @@ const tokensOf = (value: unknown): number => Math.ceil((JSON.stringify(value) ??
 
 // v1 scope item 1: the schema's guards on every agent update.
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 const start = async ($: any, on: any) => {
   watch(on)
@@ -36,7 +31,6 @@ const start = async ($: any, on: any) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'mission-status', args: '' } as never)
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 // The test reads the plugin's state as the engine stores it: the last value the plugin wrote under each key.
 let stored: Record<string, any> = {}
 const watch = (on: any) => {
@@ -332,7 +326,6 @@ const start = async ($: any, on: any) => {
   await $.command.run({ command: 'mission-status', args: '' } as never)
   return { clock, opened }
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 const bash = ($: any, agentId?: string) => $.tool.call({ tool: 'Bash', command: 'ls', ...(agentId === undefined ? {} : { agentId }) } as never)
 const plan = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__ccd_turn__update_plan', ...args } as never)
 // The test reads the plugin's state as the engine stores it: the last value the plugin wrote under each key.
@@ -778,6 +771,14 @@ test('every open agent item reaches the marker when an unbound checklist step so
   expect(openItems(merged).map(x => x.id)).toEqual(['Write tests', 'Fix parser', 'Ship notes'])
 })
 
+test('two task steps with non-Latin names get their own ids', () => {
+  const s = one([], ['Build'], 0)
+  const steps: Task[] = [{ name: 'テストを書く', status: 'now', phase: 0, seenAt: 1000 }, { name: 'Проверить сборку', status: 'next', phase: 0, seenAt: 1000 }]
+  const ids = mergeItems(s, steps, { ...NO_FACTS, turnOpen: true }).map(x => x.id)
+  expect(ids.length).toBe(2)
+  expect(ids[0]).not.toBe(ids[1])
+})
+
 test('the owner\'s Live test card: task-list steps done before the agent\'s items show above them, not at the bottom', () => {
   const items = [it('Check stage spinner', 0, 'now', { seenAt: 2000 }), it('Check colours', 0, 'done', { seenAt: 2000 }), it('Your verdict', 0, 'needs', { seenAt: 3000 })]
   const s = one(items, ['Live test'], 0)
@@ -1074,12 +1075,6 @@ test('a node\'s time comes from its children when it has none of its own: a stag
 {
 // Audit 2026-11-25: each test states what a person expects to see. A failing test is a finding.
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
-} as const
 
 const start = async ($: any, on: any) => {
   on('tool.call', () => ({ result: 'ok' }))
@@ -1093,7 +1088,6 @@ const start = async ($: any, on: any) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'mission-status', args: '' } as never)
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 // The item rows in the order the pane draws them, read from each row's badge description.
 const STATE = /: (done|in progress|not started)$/
 // Stage badges use the same words, so the stage names are left out.
@@ -1109,7 +1103,7 @@ test('order: items keep the order the agent sent, not done first', async ($, on)
     { id: 'c', phase: 1, name: 'Deep review', status: 'next' },
     { id: 'd', phase: 1, name: 'Remote off', status: 'done' },
   ] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   expect(await rows(ui)).toEqual(['Update', 'Work PR', 'Deep review', 'Remote off'])
   await ui.unmount()
 })
@@ -1122,7 +1116,7 @@ test('nesting: a parent given by id holds its children (a skill sends parent: "c
     { id: 'curator', phase: 1, name: 'Curator', status: 'done', parent: 'deep-review' },
     { id: 'work-pr', phase: 1, name: 'Work PR', status: 'now' },
   ] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   // A done parent is closed, so its children are not drawn at the top level beside Work PR.
   expect(await rows(ui)).toEqual(['Deep review', 'Work PR'])
   await ui.unmount()
@@ -1134,7 +1128,7 @@ test('waits: after given by id orders the siblings', async ($, on) => {
     { id: 'close-step-1', phase: 1, name: 'What is left', status: 'next', after: 'close-step-0' },
     { id: 'close-step-0', phase: 1, name: 'Update', status: 'next' },
   ] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   expect(await rows(ui)).toEqual(['Update', 'What is left'])
   await ui.unmount()
 })
@@ -1146,7 +1140,7 @@ test('rename: a parent renamed by a patch keeps its children', async ($, on) => 
     { id: 'lens', phase: 1, name: 'Lens one', status: 'done', parent: 'Review' },
   ] })
   await send($, { patch: [{ op: 'change', id: 'review', name: 'Code review' }] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   // A stage whose work is all done folds to one line: open it to read its rows.
   if ((await ui.findAll({ type: 'Button' })).some((x: any) => x.key === 'open-1' && x.props?.label === '+')) await ui.press({ key: 'open-1' })
   expect(await rows(ui)).toEqual(['Code review'])
@@ -1158,7 +1152,7 @@ test('stage name: an item cannot end up named as its stage after the stages chan
   await send($, { project: 'P', phases: ['Plan', 'Build', 'Learn'], phase: 2, items: [{ id: 'close-out', phase: 2, name: 'Close out', status: 'now' }] })
   const r = await send($, { phases: ['Plan', 'Build', 'Close out'] })
   // Either the stage change is refused, or the pane does not draw the item as a copy of the stage title.
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   const refused = /kept the last good view/.test(JSON.stringify(r ?? ''))
   expect(refused || !(await rows(ui)).includes('Close out')).toBe(true)
   await ui.unmount()
@@ -1174,7 +1168,7 @@ test('a closing skill: the refusal stays; the steps as items on the Close out st
     { op: 'add', id: 'close-step-1', phase: 1, name: 'What is left', status: 'next', after: 'close-step-0' },
   ] })
   expect(JSON.stringify(steps ?? '')).not.toMatch(/kept the last good view/)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   expect(await rows(ui)).toEqual(['Update', 'What is left'])
   await ui.unmount()
 })
@@ -1183,7 +1177,7 @@ test('binding: an item bound to a task-list step closes when the step is done', 
   await start($, on)
   await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 1, items: [{ id: 'tests', phase: 1, name: 'Write tests', status: 'now', taskStep: 'Add the tests' }] })
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Add the tests', status: 'completed' }] } as never)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   await ui.press({ key: 'open-1' })
   const alts = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
   expect(alts).toContain('Write tests: done')
@@ -1229,7 +1223,7 @@ test('quiet chat: an earlier turn\'s final answer, drawn again during a later tu
 test('failed item: its badge says failed, not "not started"', async ($, on) => {
   await start($, on)
   await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 1, items: [{ id: 'x', phase: 1, name: 'Deploy check', status: 'failed' }] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   const alts = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
   expect(alts.find((a: string) => a.startsWith('Deploy check'))).toBe('Deploy check: failed')
   await ui.unmount()
@@ -1241,7 +1235,7 @@ test('runbooks: a fifth runbook is refused or kept, never dropped in silence', a
   await send($, { project: 'P', phase: 0, runbooks: ['a', 'b', 'c', 'd'].map(book) })
   const r = await send($, { runbooks: [book('e')] })
   const refused = /kept the last good view/.test(JSON.stringify(r ?? ''))
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   const hasE = (await ui.findAll({ type: 'Button' })).some((x: any) => /\be\b/.test(String(x.props?.label ?? '')))
   expect(refused || hasE).toBe(true)
   await ui.unmount()
@@ -1273,7 +1267,7 @@ test('restore: the person\'s start in a session with no state takes back the sta
   on('session.info', () => ({ value: { transcriptPath: '/x/projects/p/test-session-0001.jsonl' } }))
   // The app quit: this start has no state of its own.
   await start($, on)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   expect(await rows(ui)).toContain('Write the code')
   await ui.unmount()
   // The next write saves the state again under the same key.
@@ -1286,7 +1280,7 @@ test('task list: a step in progress shows even in a stage the agent fills with i
   await send($, { project: 'P', phases: ['Plan', 'Build'], phase: 1 })
   await $.tool.call({ tool: 'mcp__ccd_turn__update_plan', items: [{ content: 'Fix the parser', status: 'in_progress' }] } as never)
   await send($, { items: [{ id: 'done-one', phase: 1, name: 'Read the code', status: 'done' }] })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   expect(await rows(ui)).toEqual(['Read the code', 'Fix the parser'])
   await ui.unmount()
 })
@@ -1298,7 +1292,7 @@ test('tree lines: a name that wraps gets a line as tall as its row, so the tree 
     { id: 'a', phase: 1, name: long, status: 'now' },
     { id: 'b', phase: 1, name: 'Fix them', status: 'next' },
   ] })
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(40, 60), surface: 'desktop' })
   const lines = (await ui.findAll({ type: 'Svg' })).filter((x: any) => x.props?.alt === 'Wait line').map((x: any) => Number(x.props?.height ?? 0))
   expect(lines.some((hgt: number) => hgt >= 20)).toBe(true)
   await ui.unmount()
@@ -1312,7 +1306,7 @@ test('spacing: items are blocks with one gap; no row draws a spacer or a line pi
     { id: 'c', phase: 1, name: 'Child', status: 'next', parent: 'b' },
     { id: 'd', phase: 1, name: 'Third', status: 'next' },
   ] })
-  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(40, 60), surface: 'desktop' })
   const svgs = await ui.findAll({ type: 'Svg' })
   // No spacer drawings, and every line is the one stretched line (clipped by its cell), never a piece sized to a row.
   expect(svgs.filter((x: any) => x.props?.alt === 'Space').length).toBe(0)

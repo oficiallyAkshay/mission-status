@@ -6,6 +6,7 @@ import { age, applyPlan, cap, normalize } from '../hooks/model'
 import { prRecordOf } from '../hooks/readers'
 import { agoOf, timeOfDay } from '../hooks/view'
 import { type Item, type Summary } from '../types'
+import { pane, PANE, send } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -15,12 +16,6 @@ import { type Item, type Summary } from '../types'
 const svgAlt = async (ui: { findAll: (q: { type: string }) => Promise<{ props?: Record<string, unknown> }[]> }, alt: RegExp | string) =>
   (await ui.findAll({ type: 'Svg' })).find(x => (typeof alt === 'string' ? x.props?.alt === alt : alt.test(String(x.props?.alt ?? '')))) ?? undefined
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 const start = async ($: any, on: any, agents: unknown[] = [], skipProcess = false) => {
   on('tool.register', () => ({ value: {} }))
@@ -38,7 +33,6 @@ const start = async ($: any, on: any, agents: unknown[] = [], skipProcess = fals
   // The agent sends its states inside a turn: a turn runs, so its work in progress runs too.
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 const text = async (ui: any, re: RegExp) => (await ui.find({ type: 'Text', text: re }))?.text
 // The quiet chip's see-through grey, which fills the open tab and each tab's hover.
 const TAB_FILL = 'rgba(128, 128, 128, 0.16)'
@@ -970,12 +964,6 @@ test('the open is placed: the update says the pane shows the new state', async (
 // The layout contract of the pane's building blocks (hooks/blocks.tsx): every row has the same badge and control
 // columns, every time sits in a row's meta column, and every time ends on one right edge, whatever region holds it.
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 const start = async ($: any, on: any) => {
   const clock = mock.clock(on, { now: Date.now() })
@@ -993,7 +981,6 @@ const start = async ($: any, on: any) => {
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
   return clock
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 
 type Node = { type: string; key?: string; props: Record<string, any>; children: unknown[] }
 const asNode = (x: unknown): Node | null => {
@@ -1195,7 +1182,6 @@ const start = async ($: any, on: any) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'mission-status', args: '' } as never)
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 // The plugin's state as the engine stores it, read the way every reader reads it: through normalize.
 let stored: Record<string, any> = {}
 const watch = (on: any) => {
@@ -1352,7 +1338,6 @@ const start = async ($: any, on: any) => {
   await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.turn.start({ text: 'go', turnId: 'turn-1' } as never)
 }
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 const BASE = { project: 'P', stage: 'build', phase: 1 }
 
 const mk = (id: string, status: string, phase = 1, parent: string | null = null) => ({ id, phase, name: id, status, parent, after: null, when: null, since: null, touchedAt: 0 }) as Item
@@ -1545,11 +1530,6 @@ test('a clock time is local time and names no time zone', () => {
 
 // ---- was doc.test.tsx
 {
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  props: { title: 'x', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 test('a local Markdown link opens the document pane, which draws the file as Markdown', async ($, on) => {
   const opened: string[] = []
@@ -1568,7 +1548,7 @@ test('a local Markdown link opens the document pane, which draws the file as Mar
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'mission-status', args: '' } as never)
   await $.tool.call({ tool: 'mcp__mission-status__update', project: 'P', stage: 'build', phase: 1, links: [{ phase: 0, label: 'Plan', href: '/tmp/plan.md' }], items: [{ phase: 0, name: 'a', status: 'done' }] } as never)
-  const ui = await $.ui.mount({ ...PANE, requestId: 'progress', surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60), requestId: 'progress', surface: 'desktop' })
   // Stage 0 is done and folded: open it first.
   await ui.press({ key: 'open-0' })
   // The document link is a plain button, as the tabs and artifact chips are; a press opens the document pane.
@@ -1577,7 +1557,7 @@ test('a local Markdown link opens the document pane, which draws the file as Mar
   await ui.press({ key: String(link?.key ?? '') })
   expect(opened).toContain('mission-status-doc')
   await ui.unmount()
-  const docUi = await $.ui.mount({ ...PANE, requestId: 'mission-status-doc', surface: 'desktop' })
+  const docUi = await $.ui.mount({ ...pane(60), requestId: 'mission-status-doc', surface: 'desktop' })
   const md = await docUi.find({ type: 'Markdown' })
   expect(String(md?.props?.text ?? '')).toContain('# The plan')
   await docUi.unmount()
