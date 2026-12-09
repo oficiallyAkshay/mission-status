@@ -43,7 +43,6 @@ export interface SessionInfo {
 // Hook timing: every hook posts through `start.mjs post` with `timeout: 2` and never fails, so a hung service never
 // holds the agent. It posts only after the signature matches the port and pid files. The service's own reply target
 // is under 50 ms.
-export const REPLY_TARGET_MS = 50
 
 // Redaction at ingest, before anything is written or streamed: values of keys matching
 // /token|secret|password|passwd|api[_-]?key|authorization|cookie/i, and strings shaped like keys (sk-…, ghp_…,

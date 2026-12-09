@@ -25,7 +25,7 @@ function hit(j, text, at) {
   return next.shape === 'until' && next.endedAt == null ? { ...next, endedAt: at, outcome: 'hit' } : next
 }
 
-// One chunk of a job's output applied to it. Only whole lines count; `used` is how many characters were read.
+// One chunk of a job's output applied to it. Only whole lines count; `used` is how many bytes were read.
 export function applyOutput(job, text, at) {
   const end = text.lastIndexOf('\n')
   if (end < 0) return { job, used: 0 }
@@ -47,7 +47,7 @@ export function applyOutput(job, text, at) {
     else if (m[1] === 'DONE') j = { ...hit(j, rest, at), endedAt: at, outcome: 'hit' }
     else if (m[1] === 'PANEL') j.feeds = true
   }
-  return { job: j, used: end + 1 }
+  return { job: j, used: Buffer.byteLength(text.slice(0, end + 1)) }
 }
 
 // ── C: task notifications name a job: a final status ends it, any other is one hit ──
@@ -216,8 +216,8 @@ export function foldWatches(view, e) {
 }
 
 // One pass of the file reads: each running job's output file from where the last pass stopped, and the session's
-// transcript for task notifications. readFrom(path, offset) resolves to the text from offset (at most CHUNK
-// characters) or null; offsets is a Map the caller keeps. Returns the new view, or the same one when nothing changed.
+// transcript for task notifications. readFrom(path, offset) gives the text from a byte offset (at most CHUNK
+// bytes) or null; offsets is a Map the caller keeps. Returns the new view, or the same one when nothing changed.
 export function readWatches(view, { now = Date.now(), readFrom, offsets, transcript = null }) {
   let jobs = view.jobs ?? {}
   let changed = false
@@ -233,7 +233,7 @@ export function readWatches(view, { now = Date.now(), readFrom, offsets, transcr
     const text = readFrom(transcript, offsets.get(transcript) ?? 0)
     const end = text ? text.lastIndexOf('\n') : -1
     if (end >= 0) {
-      offsets.set(transcript, (offsets.get(transcript) ?? 0) + end + 1)
+      offsets.set(transcript, (offsets.get(transcript) ?? 0) + Buffer.byteLength(text.slice(0, end + 1)))
       const after = applyNotifications(jobs, text.slice(0, end), now)
       if (after !== jobs) { jobs = after; changed = true }
     }

@@ -22,7 +22,8 @@ import { copyVersion, updateLine } from '../port/update.mjs'
 export const NAME = 'mission-status-live'
 // The plugin copy's own version; 0.0.0 when it runs from the repository.
 export const VERSION = copyVersion(import.meta.url) ?? '0.0.0'
-// How often the service reads the jobs' output files and gh; a pull request itself is read at most once a minute.
+// How often the service reads the jobs' output files and gh for each watched session (one with a page open); a pull
+// request itself is read at most once a minute.
 export const TICK_MS = 2000
 const PAGE = fileURLToPath(new URL('../page/', import.meta.url))
 const PAGE_FILES = { 'shell.html': 'text/html', 'shell.css': 'text/css', 'shell.mjs': 'text/javascript', 'render.mjs': 'text/javascript', 'registry.mjs': 'text/javascript' }
@@ -42,8 +43,8 @@ const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.lengt
 // gh's answer for some arguments: a reader, so it runs with no prompt and a time limit.
 const ghRun = args => new Promise((resolve, reject) => execFile('gh', args, { timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (err, out) => (err ? reject(err) : resolve(out))))
 
-// The text of a file from a character offset, at most CHUNK bytes; null when it cannot be read.
-function readFrom(path, offset) {
+// The text of a file from a byte offset, at most CHUNK bytes; null when it cannot be read.
+export function readFrom(path, offset) {
   let fd
   try {
     fd = openSync(path, 'r')
@@ -72,7 +73,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   function sessionFor(id, app = 'claude', at = now()) {
     let s = sessions.get(id)
     if (!s) {
-      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), reading: false, clients: new Set(), keys: new Set(), cookies: new Set() }
+      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), reading: false, clients: new Set(), keys: new Set(), cookies: new Set() }
       sessions.set(id, s)
     }
     return s
@@ -103,7 +104,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     s.cwd = e.cwd ?? s.cwd
     s.transcript = e.transcript ?? s.transcript
     publish(e.session, s, before)
-    if (Object.keys(s.view.prs).length > Object.keys(before.prs).length) void readGh(e.session, s)
+    if (s.clients.size > 0 && Object.keys(s.view.prs).length > Object.keys(before.prs).length) void readGh(e.session, s)
   }
 
   function publish(id, s, before) {
@@ -123,22 +124,26 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     if (s.reading || Object.keys(s.view.prs).length === 0) return
     s.reading = true
     try {
-      const { read, failed } = await readPrs(s.view.prs, { run: gh, now: now() })
+      const { read, failed } = await readPrs(s.view.prs, { run: gh, now: now(), waits: s.waits })
       const prs = { ...s.view.prs }
       for (const [ref, row] of Object.entries(read)) if (prs[ref]) prs[ref] = row
       change(id, s, { ...s.view, prs, notes: { ...s.view.notes, prs: prsNote(prs, failed) } })
     } catch (err) { write(`gh: ${err.message}`) } finally { s.reading = false }
   }
 
+  // One session's pass: the update line, its watches' files and gh.
+  function refresh(id, s, line) {
+    let v = readWatches(s.view, { now: now(), readFrom, offsets: s.offsets, transcript: s.transcript })
+    if ((v.session.updateLine ?? null) !== line) v = { ...v, session: { ...v.session, updateLine: line } }
+    change(id, s, v)
+    void readGh(id, s)
+  }
+  const lineNow = () => updateLine({ running: version, last: lastVersion, installed: readText(join(dir, 'installed')), startedAt, now: now() })
+
+  // Only a watched session (one with a page open) is read; the others wait until a page opens.
   function tick() {
-    const installed = readText(join(dir, 'installed'))
-    const line = updateLine({ running: version, last: lastVersion, installed, startedAt, now: now() })
-    for (const [id, s] of sessions) {
-      let v = readWatches(s.view, { now: now(), readFrom, offsets: s.offsets, transcript: s.transcript })
-      if ((v.session.updateLine ?? null) !== line) v = { ...v, session: { ...v.session, updateLine: line } }
-      change(id, s, v)
-      void readGh(id, s)
-    }
+    const line = lineNow()
+    for (const [id, s] of sessions) if (s.clients.size > 0) refresh(id, s, line)
   }
 
   const send = (s, message) => { for (const res of s.clients) res.write(`data: ${JSON.stringify(message)}\n\n`) }
@@ -207,6 +212,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       const s = sessions.get(id)
       if (!s || !(hasToken || (cookie && s.cookies.has(cookie)))) return reply(res, 401, { error: 'no access' })
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' })
+      if (s.clients.size === 0) refresh(id, s, lineNow())
       s.clients.add(res)
       for (const tab of TABS) for (const message of openSurface(id, tab, s.view)) res.write(`data: ${JSON.stringify(message)}\n\n`)
       const ping = setInterval(() => res.write(': ping\n\n'), 15_000)

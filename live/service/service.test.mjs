@@ -97,6 +97,31 @@ test('a hook event reaches the page stream within 1 second, and the hook gets it
   await page.until(m => m.some(x => x.updateDataModel?.value?.activity?.rows.some(row => row.id === 'tu-1' && row.status === 'done')), 1000)
 })
 
+test('an unwatched session causes no gh or transcript reads; a page that opens on it starts them', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  const transcript = join(dir, 'w1.jsonl')
+  writeFileSync(transcript, '')
+  let ghCalls = 0
+  const s = await startService({ dir, ports: [0, 0], tickMs: 60_000, gh: async () => { ghCalls++; return '{}' } })
+  t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
+  const base = { session_id: 'w1', cwd: '/w', transcript_path: transcript }
+  const send = payload => hook(s, { ...base, ...payload })
+  await send({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'b1', tool_input: { command: 'gh run watch 4', run_in_background: true } })
+  await send({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'b1', tool_input: { command: 'gh run watch 4', run_in_background: true }, tool_response: { backgroundTaskId: 'sh2' } })
+  await send({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 'p1', tool_input: { command: 'gh pr create --fill' }, tool_response: { stdout: 'https://github.com/o/r/pull/7' } })
+  for (let i = 0; i < 100 && !s.sessions.get('w1')?.view.prs['o/r#7']; i++) await new Promise(r => setTimeout(r, 10))
+  writeFileSync(transcript, `${JSON.stringify({ content: '<task-notification><task-id>sh2</task-id><status>failed</status></task-notification>' })}\n`)
+  for (let i = 0; i < 3; i++) s.tick()
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(ghCalls, 0, 'no gh read')
+  assert.equal(s.sessions.get('w1').view.watches['job-b1'].status, 'running', 'the transcript was not read')
+  const { cookie } = await openPage(s, 'w1')
+  assert.equal(ghCalls, 0, 'opening the page shell reads nothing')
+  const page = stream(s, 'w1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.length > 0 && s.sessions.get('w1').view.watches['job-b1'].mark === 'failed' && ghCalls === 1)
+})
+
 test('secrets are redacted at ingest, before they are stored or streamed', async t => {
   const s = await service(t)
   await hook(s, pre('tu-2', { command: `curl -H "Authorization: x" https://x -d ${SECRET}`, api_key: 'plain', file_path: '/Users/someone/projects/a-very-long-folder-name/and-a-long-file-name.ts' }))

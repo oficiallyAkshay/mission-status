@@ -9,6 +9,9 @@ export const PR_MAKERS = /\b(?:gh\s+pr\s+create|marga\s+(?:run|wait|collect))\b/
 export const KEEP = 30
 // A pull request is read again at most once a minute; a merged or closed one is read no more.
 export const READ_MS = 60_000
+// A failed read waits before its next try: 5 seconds, doubled after each failure, at most 10 minutes.
+export const RETRY_MS = 5_000
+export const RETRY_MAX_MS = 600_000
 export const EMPTY_NOTE = 'This session has made no pull request yet.'
 export const STALE_NOTE = 'GitHub not read: these may be out of date.'
 export const GH_FIELDS = 'number,title,url,state,isDraft,mergeStateStatus,statusCheckRollup,headRefName,baseRefName,body,additions,deletions,changedFiles,reviewDecision,commits,createdAt,mergedAt'
@@ -129,20 +132,22 @@ export function prRowOf(ref, o, at) {
 const isFinal = r => r.readAt != null && (r.state === 'merged' || r.state === 'closed')
 
 // One pass of the gh reads: each pull request due is read once, in parallel. run(args) runs gh and resolves to its
-// output text. Returns the rows read and whether any read failed; a failed read keeps the last row.
-export async function readPrs(prs, { run, now = Date.now() }) {
-  const due = Object.values(prs).filter(r => !isFinal(r) && (r.readAt == null || now - r.readAt >= READ_MS))
+// output text. waits is a Map the caller keeps, ref → { fails, at }: a failed read is tried again only from `at`.
+// Returns the rows read and whether a pull request's last read failed; a failed read keeps the last row.
+export async function readPrs(prs, { run, now = Date.now(), waits = new Map() }) {
+  const due = Object.values(prs).filter(r => !isFinal(r) && (r.readAt == null || now - r.readAt >= READ_MS) && !(now < (waits.get(r.ref)?.at ?? 0)))
   const read = {}
-  let failed = false
   await Promise.all(due.map(async r => {
     const [repo, number] = r.ref.split('#')
     try {
       read[r.ref] = prRowOf(r.ref, JSON.parse(await run(['pr', 'view', number, '--repo', repo, '--json', GH_FIELDS])), now)
+      waits.delete(r.ref)
     } catch {
-      failed = true
+      const fails = (waits.get(r.ref)?.fails ?? 0) + 1
+      waits.set(r.ref, { fails, at: now + Math.min(RETRY_MS * 2 ** (fails - 1), RETRY_MAX_MS) })
     }
   }))
-  return { read, failed }
+  return { read, failed: Object.keys(prs).some(ref => waits.has(ref)) }
 }
 
 // The PRs tab: a card for each pull request, composed from the catalog's basic parts and atoms, so it draws with
