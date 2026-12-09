@@ -28,6 +28,11 @@ export type RunbookStatus = 'done' | 'now' | 'next' | 'failed' | 'blocked'
 export type RunbookStep = { name: string; status: RunbookStatus; note: string | null; waitsOn: string | null }
 // A runbook the session follows: a numbered procedure, drawn on its own tab beside Progress.
 export type Runbook = { id: string; title: string; href: string | null; steps: RunbookStep[] }
+// A goal on the row above the chat box: items left of a total, with the facts its ETA is worked out from (model.ts).
+// firstAt: when the row first saw it; closed: items closed since then; lastCloseAt: the time of the last close.
+export type Goal = { name: string; left: number; of: number | null; firstAt: number; closed: number; lastCloseAt: number | null; active?: boolean; about?: string | null }
+// One action on the goal row's live line: who does it (null: the session itself, else a helper's description), what, when.
+export type GoalAct = { who: string | null; text: string; at: number; since: number }
 export type Summary = {
   project: string
   // The repository the work is in, when it is not the session's folder; the PR reads run there.
@@ -111,7 +116,7 @@ export type Live = { helpers: Helper[]; prsUnread: boolean; prsReadAt?: number |
 
 declare module 'claude-code' {
   interface PluginState {
-    'mission-status': { summary: Shaped<Summary>; live: Shaped<Live | null>; now: number; open: string[] | null; tasks: Task[]
+    'mission-status': { summary: Shaped<Summary>; goals: Goal[]; goalsAt: number; goalAge: string; goalActs: GoalAct[]; goalSecond: number; live: Shaped<Live | null>; now: number; open: string[] | null; tasks: Task[]
       // Wave 1: consent and metrics (metrics.tsx, onboarding.tsx), auto-update (update.tsx)
       consent: 'yes' | 'no' | null; onboarded: boolean; updateState: { phase: string; version: string | null; failures: number; at: number } | null; headless: boolean; background: boolean; metricsNoticeShown: boolean; metricsSession: MetricsSession | null; autoUpdate: boolean | null; tab: string | null; prTab: Record<string, string>; prRefs: string[]; prBranches: string[]; turnOpen: boolean; waiting: boolean; runs: Runs; seenAt: number
       // Wave 1: freshness triggers (store.ts)

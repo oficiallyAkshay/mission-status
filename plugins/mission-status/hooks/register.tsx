@@ -15,6 +15,7 @@ import { registerUpdate } from './update'
 import { registerDoc } from './doc'
 import { registerMarker } from './marker'
 import { registerQuiet } from './quiet'
+import { GOALS_RULE, GOALS_RULE_ID, registerBand, registerGoalsTool } from './band'
 import { endStamp, recordStamp } from './stamp'
 
 // The stored values this file reads and writes, declared here by plugin and key (the same storage as store.ts).
@@ -238,6 +239,7 @@ export const register: Register = on => {
   registerDoc(on)
   registerMarker(on)
   registerQuiet(on)
+  registerBand(on)
 
   on('session.start', async ($, e, next) => {
     await recordStamp($).catch(() => undefined)
@@ -246,6 +248,7 @@ export const register: Register = on => {
     await update($, background, () => false).catch(() => undefined)
     await update($, waiting, () => false).catch(() => undefined)
     await $.command.register({ name: 'mission-status', description: 'Start Mission status and open its pane' })
+    await registerGoalsTool($)
     for (const handle of cancels) handle.cancel()
     cancels = []
     // The state is already there only after a plugin reload: a new or resumed session waits for the person's start.
@@ -476,14 +479,17 @@ export const register: Register = on => {
     return next(tell ? { ...e, context: [...(ev.context ?? []), tell] } : e)
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
 
-  // A standing rule for the model: keep the pane current and look again at its stages.
+  // Standing rules for the model. The goal row is the default mode: every interactive session keeps it current. The
+  // pane is the other mode: its rule comes only once the person starts it. A headless session gets neither.
   on('prompt.compose', async ($, e, next) => {
     const result = await next(e)
-    // A headless session, or one the person has not started, runs as if the pane were not installed: no standing rule.
-    if ((await read($, summary)) === null || (await read($, headless))) return result
+    if (await read($, headless)) return result
+    const row = { id: GOALS_RULE_ID, scope: 'session' as const, text: GOALS_RULE }
+    if ((await read($, summary)) === null) return { sections: [...result.sections, row] }
     return {
       sections: [
         ...result.sections,
+        row,
         {
           id: 'mission-status:progress',
           scope: 'session' as const,

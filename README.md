@@ -23,7 +23,10 @@
 
 ## Features
 
-mission-status is a live progress pane for Claude Code in the Claude desktop app. It sits beside the chat and shows the goal, the stages, what done means for each stage, and where the work is right now.
+mission-status shows the progress of a Claude Code session in the Claude desktop app. It has two modes.
+
+- **Goal row** (the default, always on): a small table above the chat box. Each goal of the session has one line with a progress bar, the items left and an ETA. A short line under the goal says what it delivers. Under the goal in work, one word says what the session and its helpers do now (Thinking, Coding, Testing) and for how long, counted each second. The last line says how fresh the counts are. The ETA comes from how fast the goal's items close.
+- **Pane** (on your start only): a live progress pane beside the chat that shows the goal, the stages, what done means for each stage, and where the work is right now.
 
 The pane has four levels: a **card** for each stage, **steps** inside a card, **sub-steps** under a step, and **sub-sub-steps** on one line under a sub-step (they pulse together when they run side by side). A step that waits on you shows an amber badge and "Needs you", and one Needs you line at the top of every tab counts and names those steps; press a name to go to its step.
 
@@ -59,13 +62,13 @@ Install it from a Claude Code session in the Claude desktop app:
 /plugin install mission-status@mission-status
 ```
 
-You start it: type `/mission-status`, or a message that says "start mission status" on a line of its own, at any time in a session. It then opens the pane with the current task list. Until you start it, the plugin shows no pane and adds nothing to the session.
+The goal row needs no start: the session keeps it current, and it hides when there are no goals. You start the pane: type `/mission-status`, or a message that says "start mission status" on a line of its own, at any time in a session. It then opens the pane with the current task list. Until you start it, the plugin shows no pane; it adds only the goal row's tool and one short rule to the session.
 
 ## How it compares
 
 | | [oficiallyAkshay/mission-status](https://github.com/oficiallyAkshay/mission-status) | [zycck/claude-mods](https://github.com/zycck/claude-mods) |
 |---|---|---|
-| Place | Side pane | Above prompt |
+| Place | Above prompt and side pane | Above prompt |
 | Stage gates | ✅ | ❌ |
 | Merge state | ✅ | ❌ |
 | Runbook tabs | ✅ | ❌ |

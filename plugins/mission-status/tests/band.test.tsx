@@ -1,0 +1,97 @@
+import { expect, test } from 'claude-code/testing'
+import { ACT_KEEP_MS, ACTOR_S, ageText, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
+import { checkGoals, goalEta, mergeGoals } from '../hooks/model'
+import type { Goal } from '../types'
+
+// The goal row above the chat box: its counts, its ETA from the pace of closes, and its live line.
+
+const MIN = 60_000
+
+test('goal-row-eta-from-the-pace-of-closes', () => {
+  const t0 = 1_000_000
+  let goals = mergeGoals([], [{ name: 'Row Shipped', left: 6, of: 6 }], t0)
+  expect(goalEta(goals[0] as Goal, t0)).toBe(null)
+  expect(goalLineOf(goals[0] as Goal, t0).eta).toBe('–')
+  // Two items close in 10 minutes: four are left at the same pace, 20 minutes more.
+  goals = mergeGoals(goals, [{ name: 'Row Shipped', left: 4, of: 6 }], t0 + 10 * MIN)
+  const g = goals[0] as Goal
+  expect(g.closed).toBe(2)
+  expect(goalEta(g, t0 + 10 * MIN)).toBe(t0 + 30 * MIN)
+  // Ten more minutes with no close: the pace halves, so the ETA moves later, never into the past.
+  expect(goalEta(g, t0 + 20 * MIN)).toBe(t0 + 60 * MIN)
+  expect(goalLineOf(g, t0 + 10 * MIN).count).toBe('4 of 6')
+  expect(goalLineOf(g, t0 + 10 * MIN).state).toBe('open')
+})
+
+test('goal-row-a-larger-total-is-not-a-close', () => {
+  const t0 = 1_000_000
+  let goals = mergeGoals([], [{ name: 'Tests Pass', left: 3, of: 5 }], t0)
+  // Two items added and one closed: the total grows by 2, left grows by 1, so one item closed.
+  goals = mergeGoals(goals, [{ name: 'Tests Pass', left: 4, of: 7 }], t0 + MIN)
+  expect((goals[0] as Goal).closed).toBe(1)
+})
+
+test('goal-row-eta-never-in-the-past-and-done-is-said', () => {
+  const g: Goal = { name: 'A', left: 2, of: 4, firstAt: 0, closed: 2, lastCloseAt: 10 * MIN }
+  expect((goalEta(g, 60 * MIN) as number) > 60 * MIN).toBe(true)
+  const done = mergeGoals([], [{ name: 'A', left: 0, of: 4 }], 0)[0] as Goal
+  expect(goalLineOf(done, 0).count).toBe('Done')
+})
+
+test('goal-row-refuses-a-bad-goal', () => {
+  expect(checkGoals([{ name: 'A', left: 1 }])).toEqual([])
+  expect(checkGoals('A')).toEqual(['goals must be a list'])
+  expect(checkGoals([{ left: 1 }])).toEqual(['goals[0] needs name'])
+  expect(checkGoals([{ name: 'A', left: -1 }])).toEqual(['goals[0].left must be a number from 0'])
+})
+
+test('goal-row-live-line-sits-under-the-active-goal', () => {
+  const goals = mergeGoals([], [{ name: 'A', left: 0, of: 1 }, { name: 'B', left: 2, of: 3 }, { name: 'C', left: 1, of: 1, active: true }], 0)
+  expect([...liveGoals(goals)]).toEqual(['C'])
+  const unmarked = mergeGoals([], [{ name: 'A', left: 0, of: 1 }, { name: 'B', left: 2, of: 3 }], 0)
+  expect([...liveGoals(unmarked)]).toEqual(['B'])
+})
+
+test('goal-row-action-line-takes-turns-and-counts-each-second', () => {
+  let acts = withAct([], { who: null, text: 'Thinking', at: 0 })
+  acts = withAct(acts, { who: 'Review the diff', text: 'Reading', at: 1000 })
+  // The same word keeps its start, so the timer counts the whole stretch; a new word starts it again.
+  acts = withAct(acts, { who: null, text: 'Thinking', at: 2000 })
+  expect(acts.find(a => a.who === null)?.since).toBe(0)
+  acts = withAct(acts, { who: null, text: 'Coding', at: 2000 })
+  expect(acts.length).toBe(2)
+  expect(liveAct(acts, 2000)).toEqual({ word: 'Coding', time: '0s' })
+  expect(liveAct(acts, 2000 + ACTOR_S * 1000)).toEqual({ word: 'Review the diff: Reading', time: '4s' })
+  expect(liveAct(acts, 2000 + 2 * ACTOR_S * 1000)).toEqual({ word: 'Coding', time: '6s' })
+  // An actor with no action for the keep time leaves the line.
+  expect(liveAct(acts, 2000 + ACT_KEEP_MS)).toBe(null)
+  expect(spanText(72_000)).toBe('1m 12s')
+})
+
+test('goal-row-action-line-says-the-kind-of-work-not-the-command', () => {
+  expect(verbOf('Bash', { command: 'kill 97975 97766' })).toBe('Running')
+  expect(verbOf('Bash', { command: 'node --test worker/tests/a.test.mjs' })).toBe('Testing')
+  expect(verbOf('Bash', { command: 'npx tsc -p .' })).toBe('Building')
+  expect(verbOf('Bash', { command: 'git push origin x' })).toBe('Shipping')
+  expect(verbOf('Edit', { file_path: '/a/b/band.tsx' })).toBe('Coding')
+  expect(verbOf('Grep', { pattern: 'x' })).toBe('Reading')
+  expect(verbOf('Agent', { description: 'Review the diff' })).toBe('Delegating')
+  expect(verbOf('AskUserQuestion', {})).toBe('Waiting for you')
+  expect(verbOf('ToolSearch', {})).toBe(null)
+  expect(verbOf('mcp__mission-status__goals', {})).toBe(null)
+})
+
+test('goal-row-says-how-fresh-the-counts-are', () => {
+  expect(ageText(12_000)).toBe('12s ago')
+  expect(ageText(3 * MIN + 5000)).toBe('3m ago')
+  expect(ageText(65 * MIN)).toBe('1h 5m ago')
+  expect(freshText(true, '')).toBe('Live')
+  expect(freshText(true, '12s ago')).toBe('Live · updated 12s ago')
+  expect(freshText(false, '3m ago')).toBe('Updated 3m ago · waits for the next turn')
+})
+
+test('goal-row-keeps-a-goal-description', () => {
+  const g = mergeGoals([], [{ name: 'A', about: 'The row shows the counts', left: 1, of: 2 }], 0)[0] as Goal
+  expect(goalLineOf(g, 0).about).toBe('The row shows the counts')
+  expect(checkGoals([{ name: 'A', left: 1, about: 3 }])).toEqual(['goals[0].about must be text'])
+})
