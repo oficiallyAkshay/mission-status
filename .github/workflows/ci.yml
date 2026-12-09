@@ -76,9 +76,10 @@ jobs:
         run: bash tests/check.test.sh
 
       # The FAQ copy for search engines must say what readers see, the docs state
-      # only true things, and two rules of the hooks live once, in model.ts.
+      # only true things, two rules of the hooks live once, in model.ts, and the
+      # test legs and the engine version follow docs/engine.md.
       - name: repository tests
-        run: node --test tests/site.test.mjs tests/docs.test.mjs tests/one-copy.test.mjs
+        run: node --test tests/site.test.mjs tests/docs.test.mjs tests/one-copy.test.mjs tests/ci.test.mjs
 
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
@@ -101,11 +102,32 @@ jobs:
   # through `claude plugin test`. Neither needs a login. Neither type-checks:
   # the engine's types come only with a loaded copy, so the type-check runs in
   # scripts/check.sh before each pull request.
+  # The plugin's test files run in two legs at the same time. Each test file is
+  # in exactly one leg; tests/ci.test.mjs fails when one is in none or in two.
   test:
+    name: test (${{ matrix.leg }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: readers, metrics, watches
+            live: true
+            tests: >-
+              plugins/mission-status/tests/readers.test.tsx
+              plugins/mission-status/tests/metrics.test.tsx
+              plugins/mission-status/tests/watches.test.tsx
+              plugins/mission-status/tests/band.test.tsx
+              plugins/mission-status/tests/stage.test.ts
+          - leg: lifecycle, pane, tool
+            live: false
+            tests: >-
+              plugins/mission-status/tests/lifecycle.test.tsx
+              plugins/mission-status/tests/pane.test.tsx
+              plugins/mission-status/tests/tool.test.tsx
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,22 +137,41 @@ jobs:
           node-version: "22"
       # The live view's page, writers and catalog: a writer's new card, column or composed part draws from data alone,
       # a writer's own CLI run fires no hook, and the gallery draws all 20 catalog components. Node 22 runs the
-      # protocol's TypeScript files directly.
+      # protocol's TypeScript files directly. They need no engine, so one leg runs them.
       - name: live view tests
+        if: ${{ matrix.live }}
         run: node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs live/tabs/tabs.test.mjs live/tabs/prs/prs.test.mjs live/tabs/watches/watches.test.mjs live/port/port.test.mjs live/adapters/adapters.test.mjs tests/parity.test.mjs
       # The engine is a tool, not a dependency of the plugin, so it has no
-      # lockfile here; its exact version is pinned in CLAUDE_CODE_VERSION.
+      # lockfile here; its exact version is pinned in CLAUDE_CODE_VERSION, and
+      # the cache key holds that version, so a bump installs the new one.
+      - name: restore the engine
+        id: engine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.claude-engine
+          key: claude-engine-${{ runner.os }}-${{ runner.arch }}-${{ env.CLAUDE_CODE_VERSION }}
       - name: install the engine
-        run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" # zizmor: ignore[adhoc-packages]
+        if: ${{ steps.engine.outputs.cache-hit != 'true' }}
+        run: npm install --global --prefix "$HOME/.claude-engine" "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" # zizmor: ignore[adhoc-packages]
+      - name: put the engine on the path
+        run: |
+          echo "$HOME/.claude-engine/bin" >> "$GITHUB_PATH"
+          "$HOME/.claude-engine/bin/claude" --version
       # Every plugin folder, not only the first.
       - name: validate
         run: for dir in plugins/*/; do claude plugin validate "$dir" || exit 1; done
+      # A hang fails here in minutes, not at the job's limit: see docs/engine.md.
       - name: test
-        run: for dir in plugins/*/; do if [ -n "$(find "$dir" -name '*.test.ts' -o -name '*.test.tsx' | head -1)" ]; then claude plugin test "$dir" || exit 1; fi; done
+        timeout-minutes: 5
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          read -ra files <<< "${TESTS}"
+          bash scripts/plugin-test-leg.sh "${files[@]}"
 
   # The one context the branch ruleset requires. It exists on every run and
   # fails unless every job it needs succeeded, so a skipped or cancelled job
-  # can never pass for green.
+  # can never pass for green. `test` succeeds only when both of its legs do.
   ci:
     needs: [checks, test]
     if: always()

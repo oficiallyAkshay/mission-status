@@ -46,6 +46,8 @@ Read this before the first look change: a headless browser shows none of it. A t
 - The plugin's test files share the mounted pane (`PANE`, `pane()`) and the update call (`send`, `sendWith()`) from `plugins/mission-status/tests/fixtures.ts`.
 - A pane rule copied by hand into `live/` or `site/` is listed in `tests/parity.test.mjs`, which fails when a copy differs from the pane. Add a row there for each new copy.
 - Tests that advance many minutes of virtual time set `timeoutMs`.
+- CI runs the plugin test files in two legs of the `test` job in `.github/workflows/ci.yml`. Add a new test file to one leg; `node --test tests/ci.test.mjs` fails when a file is in no leg or in two. `bash scripts/plugin-test-leg.sh <test files>` runs some files alone.
+- Raise `CLAUDE_CODE_VERSION` only as `docs/engine.md` says: 2.1.337 can hang the plugin tests, and `node scripts/check-engine.mjs` refuses it and later versions until a passing run is recorded there.
 
 ## Pull requests
 
