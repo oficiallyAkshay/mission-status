@@ -1,0 +1,68 @@
+/* The catalog's look, on top of the page's tokens (live/page/shell.css). Every colour is a light-dark() pair, so a
+   part follows the color-scheme of whatever holds it. Text tones are darker or lighter than the state colours so
+   they meet contrast on both backgrounds. */
+:root {
+  --bg: light-dark(#ffffff, #17161d); --raised: light-dark(#f7f6fb, #201f28);
+  --tone-accent: light-dark(#5b4bd1, #b9aeff); --tone-good: light-dark(#1d7a50, #6fd3a2);
+  --tone-warn: light-dark(#8a5a00, #f0bf5a); --tone-bad: light-dark(#b0322c, #ff8f88);
+}
+
+/* Status marks: shape as well as colour. */
+.ms-status-next { border-style: dotted; }
+.ms-status-ruled-out { position: relative; opacity: .7; }
+.ms-status-ruled-out::after { content: ""; position: absolute; left: -3px; right: -3px; top: 3px; border-top: 2px solid var(--muted); transform: rotate(-45deg); }
+
+.ms-label { color: var(--fg); }
+.ms-chip { font-size: 12px; line-height: 18px; white-space: nowrap; }
+.ms-chip-accent { color: var(--tone-accent); border-color: currentColor; }
+.ms-chip-good { color: var(--tone-good); border-color: currentColor; }
+.ms-chip-warn { color: var(--tone-warn); border-color: currentColor; }
+.ms-chip-bad { color: var(--tone-bad); border-color: currentColor; }
+.ms-chip-neutral { color: var(--muted); }
+.ms-fail { color: var(--tone-bad); }
+.ms-call { color: var(--fg); font-weight: 500; }
+.ms-item-ruled-out > .ms-label { text-decoration: line-through; color: var(--muted); }
+
+.ms-sparkline { display: inline-flex; align-items: flex-end; gap: 2px; height: 20px; width: 96px; vertical-align: middle; }
+.ms-sparkline .ms-bar { flex: 1; background: var(--accent); border-radius: 1px; min-height: 2px; }
+.ms-sparkline.ms-empty { width: auto; height: auto; color: var(--muted); }
+
+.ms-item { padding: 2px 0; }
+.ms-entry { list-style: none; }
+.ms-entry-head { display: flex; gap: var(--space); align-items: baseline; flex-wrap: wrap; }
+.ms-entry summary { cursor: pointer; }
+.ms-entry summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ms-at { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ms-lines { margin: 4px 0 0; padding-left: 22px; color: var(--muted); }
+
+.ms-stage { background: var(--raised); }
+.ms-stage > .ms-head .ms-note { margin-left: auto; }
+.ms-cell-head { display: inline-flex; gap: var(--space); align-items: center; }
+.ms-grid td { text-align: center; }
+.ms-grid tbody th { color: var(--fg); padding-right: 12px; }
+
+.ms-waves, .ms-steps { list-style: none; margin: 6px 0 0; padding: 0; }
+.ms-wave + .ms-wave { margin-top: 6px; }
+.ms-wave-head { display: flex; gap: var(--space); align-items: baseline; flex-wrap: wrap; }
+.ms-waves .ms-items { padding-left: 18px; }
+.ms-steps { display: flex; flex-wrap: wrap; gap: 4px calc(var(--space) * 2); }
+.ms-step { display: flex; gap: 6px; align-items: baseline; }
+.ms-step + .ms-step::before { content: "→"; color: var(--muted); margin-right: var(--space); }
+.ms-step[aria-current="step"] > .ms-label { font-weight: 500; }
+
+.ms-chart { margin: 6px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 4px var(--space); align-items: center; }
+.ms-chart-title { grid-column: 1 / -1; color: var(--muted); }
+.ms-chart-row { display: contents; }
+.ms-chart-track { height: 10px; background: var(--line); border-radius: 5px; min-width: 60px; }
+.ms-chart-bar { display: block; height: 100%; border-radius: 5px; background: var(--accent); }
+.ms-chart-done { background: var(--green); }
+.ms-chart-failed { background: var(--red); }
+
+.ms-pr .ms-head { flex-wrap: wrap; }
+.ms-ref, .ms-summary { color: var(--muted); }
+.ms-summary { margin: 4px 0; }
+.ms-pr-facts { display: flex; flex-wrap: wrap; gap: 4px calc(var(--space) * 2); color: var(--muted); }
+.ms-pr-checks { display: inline-flex; gap: 6px; align-items: center; }
+.ms-add { color: var(--tone-good); }
+.ms-del { color: var(--tone-bad); }
+.ms-branch code { font-size: 12px; }
