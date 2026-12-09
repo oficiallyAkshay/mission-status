@@ -192,6 +192,15 @@ async function ruleText($: EngineInterface): Promise<string> {
 // The person starts Mission status, by /mission-status or by the typed words: the one way pane state comes to be. The
 // first start of a session takes back its saved pane, or builds the state from the task list; a later one only opens
 // the pane. isOpen: the app shows the pane. tell: what the agent reads on a first start, else null.
+// The goal row's tool, once per session start: a session a person sees gets it at the start, a headless one at an
+// attach or at the person's start of the pane.
+let goalsOn = false
+async function goalRow($: EngineInterface): Promise<void> {
+  if (goalsOn) return
+  goalsOn = true
+  await registerGoalsTool($)
+}
+
 async function startByPerson($: EngineInterface): Promise<{ isOpen: boolean; tell: string | null }> {
   await update($, closedByPerson, () => false).catch(() => undefined)
   let isOpen = false
@@ -201,6 +210,7 @@ async function startByPerson($: EngineInterface): Promise<{ isOpen: boolean; tel
     if (!isOpen) return { isOpen, tell: null }
     await update($, headless, () => false)
   }
+  await goalRow($).catch(() => undefined)
   const isFirst = (await read($, summary)) === null
   if (isFirst) {
     // After an app restart the record of the session's plan calls is empty: the transcript has them.
@@ -248,7 +258,9 @@ export const register: Register = on => {
     await update($, background, () => false).catch(() => undefined)
     await update($, waiting, () => false).catch(() => undefined)
     await $.command.register({ name: 'mission-status', description: 'Start Mission status and open its pane' })
-    await registerGoalsTool($)
+    // The goal row comes with every session a person sees; a headless run gets it only if a surface attaches.
+    goalsOn = false
+    if ((e as { isInteractive?: boolean }).isInteractive !== false) await goalRow($)
     for (const handle of cancels) handle.cancel()
     cancels = []
     // The state is already there only after a plugin reload: a new or resumed session waits for the person's start.
@@ -261,6 +273,7 @@ export const register: Register = on => {
   // A surface attaches: a person sees the session (metrics.tsx clears the headless flag first). The clocks start once.
   on('session.attach', { clientId: /(?:)/, surface: /(?:)/ }, async ($, e, next) => {
     const out = await next(e)
+    await goalRow($).catch(() => undefined)
     if (cancels.length === 0) await resumePane($).catch(() => undefined)
     return out
   }).catch(($, e, next) => (next.called ? undefined : next(e)) as never)
