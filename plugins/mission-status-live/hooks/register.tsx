@@ -1,9 +1,9 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 // The adapter mod: in the desktop app it opens the session's live view in the app's browser pane, by itself, once a
-// session starts or a surface attaches. It also hands the service's token to the plugin's http hooks, which read it
-// from MS_LIVE_TOKEN. It never stops the preview server (its id is shared with the person's own tabs) and opens its
-// tab once per session. A writer's own run (MS_LIVE_WRITER=1) does nothing (fixed rule 5).
+// session starts or a surface attaches. It sends the token only to our own service, once its signature names the
+// port and pid the service wrote. It never stops the preview server (its id is shared with the person's own tabs)
+// and opens its tab once per session. A writer's own run (MS_LIVE_WRITER=1) does nothing (fixed rule 5).
 
 const WAIT_MS = 5000
 const OPENED_KEY = 'opened'
@@ -25,15 +25,18 @@ async function readTrim($: EngineInterface, path: string): Promise<string | null
   return typeof text === 'string' ? text.trim() : null
 }
 
-// The port and token of our own service, once its signature answers; null after WAIT_MS.
+// The port and token of our own service, once its signature answers with the port and pid of its files; null after
+// WAIT_MS. Another program on the port gets only the signature's GET, with no token.
 async function findService($: EngineInterface, dir: string): Promise<{ port: number; token: string } | null> {
   for (const end = Date.now() + WAIT_MS; Date.now() < end; await $.clock.sleep(100)) {
     const port = Number(await readTrim($, `${dir}/port`))
+    const pid = Number(await readTrim($, `${dir}/pid`))
     const token = await readTrim($, `${dir}/token`)
     if (!Number.isInteger(port) || port <= 0 || !token) continue
     const sig = await $.http.fetch(`http://127.0.0.1:${port}/.well-known/mission-status`, { timeoutMs: 500 }).catch(() => null)
     try {
-      if (sig?.ok && (JSON.parse(sig.text) as { name?: string }).name === 'mission-status-live') return { port, token }
+      const s = sig?.ok ? (JSON.parse(sig.text) as { name?: string; port?: number; pid?: number }) : null
+      if (s?.name === 'mission-status-live' && s.port === port && s.pid === pid) return { port, token }
     } catch {}
   }
   return null
@@ -48,7 +51,6 @@ async function connect($: EngineInterface, open: boolean): Promise<void> {
     const dir = stateDirOf((await $.env.get('HOME')) ?? '', await $.env.get('XDG_STATE_HOME'))
     const found = await findService($, dir)
     if (!found) return
-    await $.env.set('MS_LIVE_TOKEN', found.token)
     const session = sessionOf((await $.session.info()).transcriptPath)
     if (!open || !session) return
     const opened = await $.store.get(`${OPENED_KEY}:${session}`).catch(() => undefined)
