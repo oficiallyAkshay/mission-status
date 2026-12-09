@@ -217,13 +217,13 @@ set_version 1.1.0; commit "claims 1.1.0"; git -C "$S" push -q origin HEAD:refs/p
 set_version 1.2.0; commit "claims 1.2.0"; git -C "$S" push -q origin HEAD:refs/pull/8/head; reset
 PRS=$'7 other\n8 work'
 echo 'export const a = 1' > "$P/hooks/a.ts"; set_version 1.1.0; commit "same version as pull request 7"
-check FAKE_PRS="$PRS"; expect "version claimed by another pull request: exit non-zero" fail "pull request 7 already claims 1.1.0"
+check FAKE_PRS="$PRS"; expect "version claimed by another pull request: exit non-zero" fail "pull request 7 already claims 1.1.0 for plugins/mission-status"
 check FAKE_FAIL=gh; expect "unreadable pull request list: exit non-zero" fail "could not read the open pull requests"
 check FAKE_PRS="9 gone"; expect "unreadable pull request: exit non-zero" fail "could not read the version of pull request 9"
 reset
 echo 'export const a = 1' > "$P/hooks/a.ts"; set_version 1.2.0; commit "own version"
-check FAKE_PRS="$PRS"; expect "version no other pull request claims: exit 0" zero "no other open pull request claims 1.2.0"
-check FAKE_PRS=""; expect "no open pull request: exit 0" zero "no other open pull request claims 1.2.0"
+check FAKE_PRS="$PRS"; expect "version no other pull request claims: exit 0" zero "no other open pull request claims 1.2.0 for plugins/mission-status"
+check FAKE_PRS=""; expect "no open pull request: exit 0" zero "no other open pull request claims 1.2.0 for plugins/mission-status"
 reset
 check FAKE_FAIL=gh; expect "version not changed: the pull requests are not read" zero "version check passed"
 git -C "$S" remote set-url origin "$T/nowhere.git"
@@ -245,6 +245,23 @@ NEW=$(git -C "$S" rev-parse HEAD)
 echo 'export const a = 1' > "$Q/a.ts"; commit "second plugin changed"
 (cd "$S" && bash scripts/check-version.sh "$NEW" HEAD) > "$T/out" 2>&1; RC=$?
 expect "check-version: a second plugin changed with no new version fails" fail "plugins/other changed but its version is still 0.1.0"
+echo '{ "version": "0.0.9" }' > "$Q/.claude-plugin/plugin.json"; commit "second plugin version lowered"
+(cd "$S" && bash scripts/check-version.sh "$NEW" HEAD) > "$T/out" 2>&1; RC=$?
+expect "check-version: a lower version fails" fail "plugins/other version 0.0.9 is not newer than 0.1.0"
+echo '{ "version": "0.1.10" }' > "$Q/.claude-plugin/plugin.json"; commit "second plugin version raised"
+(cd "$S" && bash scripts/check-version.sh "$NEW" HEAD) > "$T/out" 2>&1; RC=$?
+expect "check-version: a newer version passes, compared by number" zero "plugins/other version 0.1.0 -> 0.1.10"
+reset
+# The claimed version is checked for every plugin. Main gains a second plugin; pull request 10 claims its 0.2.0;
+# pull requests 7 and 8 do not have it, which is no failure.
+mkdir -p "$Q/.claude-plugin"; echo '{ "version": "0.1.0" }' > "$Q/.claude-plugin/plugin.json"; commit "main has a second plugin"
+TWO=$(git -C "$S" rev-parse HEAD); git -C "$S" push -q origin HEAD:refs/heads/main
+echo '{ "version": "0.2.0" }' > "$Q/.claude-plugin/plugin.json"; commit "claims 0.2.0"; git -C "$S" push -q origin HEAD:refs/pull/10/head
+git -C "$S" reset -q --hard "$TWO"
+echo 'export const a = 1' > "$Q/a.ts"; echo '{ "version": "0.2.0" }' > "$Q/.claude-plugin/plugin.json"; commit "second plugin at 0.2.0"
+check FAKE_PRS=$'7 other\n8 work\n10 live'; expect "second plugin's version claimed by another pull request: exit non-zero" fail "pull request 10 already claims 0.2.0 for plugins/other"
+check FAKE_PRS=$'7 other\n8 work'; expect "second plugin's version no other pull request claims: exit 0" zero "no other open pull request claims 0.2.0 for plugins/other"
+git -C "$S" push -q -f origin "$START:refs/heads/main"
 reset
 grep -q "^#.*test-only change is not a release" "$HERE/scripts/check-version.sh" && ok "check-version header: a test-only change is not a release" || no "check-version header does not say it"
 grep "git diff --quiet" "$HERE/.github/workflows/release.yml" | grep -qF "':(exclude)plugins/mission-status/tests'" && ok "release.yml leaves the tests folder out" || no "release.yml compares the tests folder"
@@ -280,6 +297,8 @@ good "the name h as a property, a string, a call and a pattern" $'export const f
 if (cd "$HERE" && node scripts/check-drawing.mjs plugins/mission-status/hooks) > "$T/out" 2>&1 && grep -q "^[1-9][0-9]* files read, 0 faults" "$T/out"; then ok "drawing: the repository's own hooks pass"; else no "drawing: the repository's own hooks: $(cat "$T/out")"; fi
 # CI runs the drawing check in job checks, so a drawing fault cannot merge.
 awk '/^  checks:/{on=1;next} /^  [a-z]+:/{on=0} on' "$HERE/.github/workflows/ci.yml" | grep -qF "node scripts/check-drawing.mjs plugins/mission-status/hooks" && ok "ci.yml: job checks runs the drawing check" || no "ci.yml: job checks does not run the drawing check"
+# The required check must run on the tree that lands: the ruleset requires a branch that is up to date with main.
+node -e 'const r=require(process.argv[1]).rules.find(r=>r.type==="required_status_checks");process.exit(r&&r.parameters.strict_required_status_checks_policy===true?0:1)' "$HERE/.github/rulesets/main.json" && ok "ruleset: the required check is strict" || no "ruleset: the required check is not strict"
 mkdir "$T/empty"
 node "$HERE/scripts/check-drawing.mjs" "$T/empty" >/dev/null 2>&1 && no "drawing: an empty folder passes" || ok "drawing: an empty folder fails"
 

@@ -4,7 +4,10 @@ Guidance for coding agents that work in this repository.
 
 ## What this is
 
-A Claude Code mod: a live progress pane beside the chat in the Claude desktop app. The code is one hooks module in `plugins/mission-status/hooks/`, started from `register.tsx`.
+A Claude Code mod: a live progress pane beside the chat in the Claude desktop app. The repository holds two plugins, each with its own version:
+
+- `plugins/mission-status/`: the pane. Its code is one hooks module in `hooks/`, started from `register.tsx`. This is the only plugin that is released: the release workflow tags each new version.
+- `plugins/mission-status-live/`: the live HTML view. Its `live/` folder is a copy of the repository's `live/`, made by `node live/service/vendor.mjs`. It has no release.
 
 ## Engine rules that bite
 
@@ -44,7 +47,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 
 ## Pull requests
 
-- Raise the plugin `version` with every plugin change, except a change to its tests alone; CI checks it.
+- Raise the `version` of each plugin you change above its version on main, except for a change to its tests alone. Each plugin has its own version in its own `.claude-plugin/plugin.json`. CI checks both plugins, and `scripts/check.sh` also fails when another open pull request claims the same version of a plugin. The required check runs on the branch brought up to date with main.
 - One behaviour change, one named test that fails without it.
 - Keep `docs/telemetry.md` in step with every metrics field.
 - Write plain English. Put no secrets, personal names or local paths in the repository.

@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. mission-status is a Claude Code mod: one plugin, tested with the engine that the Claude desktop app ships. Back to the [README](../README.md).
+Thank you for helping. mission-status is a Claude Code mod, tested with the engine that the Claude desktop app ships. The repository holds two plugins: `mission-status`, the pane, and `mission-status-live`, the live HTML view. Each has its own version. Only `mission-status` is released. Back to the [README](../README.md).
 
 ## Install and remove
 
@@ -72,7 +72,7 @@ The plugin checks this repository's latest release at start and every six hours,
 scripts/check.sh
 ```
 
-The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), runs the tests, and checks the site copy and the drawing code. It also checks that the version moved and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
+The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), runs the tests, and checks the site copy and the drawing code. It also checks that each changed plugin's version moved up and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
 
 To see the pane while you work, copy the plugin into a session's mods folder with `scripts/sync-dev.sh <folder>`. The desktop app reloads it when the turn ends.
 
@@ -80,7 +80,8 @@ Before you change how the pane looks, read [what the desktop app does](../AGENTS
 
 ## Rules for a pull request
 
-- Raise `version` in `plugins/mission-status/.claude-plugin/plugin.json` when you change the plugin. A change to its tests alone needs no new version. CI fails otherwise, and each merged version becomes a release.
+- Raise `version` above main's in the `.claude-plugin/plugin.json` of each plugin you change: `plugins/mission-status/` for the pane, `plugins/mission-status-live/` for the live view. A change to a plugin's tests alone needs no new version. CI fails otherwise. Each merged version of `mission-status` becomes a release; `mission-status-live` has no release.
+- Your branch must be up to date with main before it merges, so the required check runs on the code that lands.
 - Add or change a test for each behaviour you change. The test must fail without your change.
 - Never weaken or skip a test to make CI pass.
 - Keep text plain: short sentences, active voice, no jargon.
@@ -94,6 +95,7 @@ Before you change how the pane looks, read [what the desktop app does](../AGENTS
 | `plugins/mission-status/hooks/` | The mod: `register.tsx` is the entry, `view.tsx` draws the pane, `model.ts` holds the state rules |
 | `plugins/mission-status/types/index.d.ts` | The state contract |
 | `plugins/mission-status/tests/` | The tests, run by `claude plugin test` |
+| `plugins/mission-status-live/` | The live view plugin, with its copy of `live/` |
 | `docs/` | The product plan, the telemetry field list and the README's pictures |
 | `site/` | The website, with its copy of the drawing code in `site/vendor/` |
 | `scripts/` | Checks, the development copy and the social preview cards (`social-card.mjs`) |
