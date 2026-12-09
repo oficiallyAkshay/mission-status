@@ -549,9 +549,22 @@ export const TURN_TEXT =
 export const HOLD_TEXT =
   'Mission status pane: the state is stale. Before you end the turn, send the current state with mcp__mission-status__update.'
 
-// A stable id from a name: lower case, words joined by hyphens.
+// A short key of a text, the same for the same text.
+export function keyOf(text: string): string {
+  let hash = 5381
+  for (let i = 0; i < text.length; i++) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  return (hash >>> 0).toString(36)
+}
+
+// A stable id from a name: lower case, words joined by hyphens. A name with no Latin letter or digit (a name in
+// Japanese or Russian) gets a key of its text, so two such names keep their own ids.
 export const idOf = (name: string): string =>
-  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'item'
+  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `item-${keyOf(name)}`
+
+// The check words of a pull request's checks: running, or failed; any other word passed. The live view keeps a copy
+// (live/tabs/prs/prs.mjs); tests/parity.test.mjs keeps the two the same.
+export const CI_RUNNING = ['', 'PENDING', 'QUEUED', 'IN_PROGRESS', 'EXPECTED', 'WAITING', 'REQUESTED']
+export const CI_FAILING = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']
 
 // The UTF-8 size of a value as JSON, without TextEncoder (the hooks module has no web globals).
 export function bytesOf(value: unknown): number {

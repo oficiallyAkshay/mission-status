@@ -63,8 +63,9 @@ export function duration(ms) {
 }
 
 const word = c => String(c.conclusion ?? c.state ?? c.status ?? '').toUpperCase()
-const RUNNING = ['', 'PENDING', 'QUEUED', 'IN_PROGRESS', 'EXPECTED', 'WAITING', 'REQUESTED']
-const FAILING = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']
+// The pane's check words (plugins/mission-status/hooks/model.ts, CI_RUNNING and CI_FAILING).
+export const RUNNING = ['', 'PENDING', 'QUEUED', 'IN_PROGRESS', 'EXPECTED', 'WAITING', 'REQUESTED']
+export const FAILING = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']
 const checkStatus = c => (RUNNING.includes(word(c)) ? PANE_STATUS.now : FAILING.includes(word(c)) ? PANE_STATUS.failed : PANE_STATUS.done)
 
 // Two sentences of the description, as the pane's text summary: no headings, code, tables, quotes or sign-off.

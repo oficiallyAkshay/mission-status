@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { watchRows } from '../hooks/watches'
 import { type Job } from '../types'
+import { PANE, send } from './fixtures'
 
 // A watch job's output, read by the 5 s poll: a job that ends before the next poll keeps the result it printed, and
 // a line longer than one read never stalls the reading.
@@ -73,13 +74,6 @@ for (const [path, end] of ENDS)
     expect(w.row()?.endedAt).toBe(endedAt)
   })
 
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 
 // The pane's clock moves only for a time it shows: a running watch's age, or a CI time GitHub still reads.
 // Every stage is done, so no stage timer runs and its 1 s clock stays out of the counts.
