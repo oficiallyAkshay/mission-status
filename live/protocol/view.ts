@@ -180,16 +180,3 @@ export interface ViewModel {
   notes?: Partial<Record<TabId, string | null>>
   jobs?: Record<string, JobRow>
 }
-
-export const PATHS = {
-  session: '/session',
-  outcomes: '/outcomes',
-  closed: '/closed',
-  timeline: '/timeline',
-  prs: '/prs',
-  watches: '/watches',
-  runbooks: '/runbooks',
-  templates: '/templates',
-  notes: '/notes',
-  jobs: '/jobs',
-} as const
