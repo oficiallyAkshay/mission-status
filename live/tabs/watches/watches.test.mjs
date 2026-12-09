@@ -2,7 +2,7 @@
 // usage: node --test live/tabs/watches/watches.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EMPTY_NOTE, ENDED_KEEP, foldWatches, jobName, PANE_UPDATE_TOOL, readWatches } from './watches.mjs'
@@ -11,6 +11,7 @@ import { openSurface } from '../../page/glue.mjs'
 import { createRuntime, toHtml } from '../../page/render.mjs'
 import { createRegistry } from '../../page/registry.mjs'
 import { registerCatalog } from '../../catalog/index.mjs'
+import { readFrom } from '../../service/server.mjs'
 
 let at = 1_000_000
 const ev = (kind, fields) => ({ v: 1, app: 'claude', session: 's', kind, at: (at += 1000), cwd: null, transcript: null, source: kind, ...fields })
@@ -19,7 +20,6 @@ const post = (tool, ref, input, output) => ev('tool.post', { tool, ref, input, o
 const run = (view, events) => events.reduce(fold, view)
 const names = v => Object.values(v.watches).map(w => w.name)
 
-const readFrom = (path, offset) => { try { return readFileSync(path, 'utf8').slice(offset) } catch { return null } }
 
 test('watches: a Monitor, a waiting shell and a helper are watches; a plain shell is not', () => {
   const v = run(emptyView('claude', 0), [
@@ -72,6 +72,22 @@ test('watches: the output-line protocol, read from the job\'s file', t => {
   writeFileSync(panel, 'PANEL: {"id":"x"}\n')
   const p = readWatches(run(emptyView('claude', 0), [pre('Bash', 'p1', { command: 'while true; do node feed.mjs; sleep 60; done', run_in_background: true }), post('Bash', 'p1', {}, `Output is being written to: ${panel}`)]), { now: at, readFrom, offsets: new Map() })
   assert.deepEqual(names(p), [])
+})
+
+test('watches: non-ASCII output gives 1 hit for 1 match, as the offset moves by bytes', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-watch-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const out = join(dir, 'job.output')
+  const text = `${'é'.repeat(17)} — démarrage ✓\nHIT: déployé ✓\n`
+  writeFileSync(out, text)
+  let v = run(emptyView('claude', 0), [
+    pre('Bash', 'b1', { command: 'node poll.mjs', run_in_background: true }),
+    post('Bash', 'b1', {}, { stdout: `Command running in background with ID: job8. Output is being written to: ${out}` }),
+  ])
+  const offsets = new Map()
+  for (let i = 0; i < 3; i++) v = readWatches(v, { now: at + i, readFrom, offsets })
+  assert.equal(v.watches['job-b1'].hits, 1)
+  assert.equal(offsets.get(out), Buffer.byteLength(text))
 })
 
 test('watches: task notifications end a job or count a hit', t => {

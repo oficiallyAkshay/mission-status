@@ -118,8 +118,3 @@ export function checkResult(result, expectedKind, { componentCheck } = {}) {
   }
 }
 
-// The outcomes in a current result whose template the store does not hold: each needs a compose run.
-export function needsCompose(result, templates) {
-  if (result.kind !== 'current') return []
-  return result.outcomes.filter(o => isObj(o.shape) && !templates[o.shape.template])
-}
