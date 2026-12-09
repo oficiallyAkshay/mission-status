@@ -3,7 +3,7 @@ import { CONFIRM_MS, QUIET_MS, RECORD_LINES, resetMarker } from '../hooks/marker
 import { branchesIn, prRefsInTranscript } from '../hooks/model'
 import { ciNamed, ciOf, prRecordOf, summaryOf } from '../hooks/readers'
 import { unionRefs } from '../hooks/register'
-import { PANE, sendWith } from './fixtures'
+import { PANE, sendWith, stillClocks, wait } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -108,45 +108,49 @@ const send = async ($: any, clock: { settle: () => Promise<void> }, args: Record
 // The poll tick: the plugin polls every 5 s; GitHub keeps its own, longer turn.
 const TICK = 5_000
 
-test('state: stale after 15 minutes with no update shows the age in amber', { timeoutMs: 20_000 }, async ($, on) => {
+test('state: stale after 15 minutes with no update shows the age in amber', async ($, on) => {
+  stillClocks(on)
   const { clock } = await boot($, on, { git: 'norepo' })
   await send($, clock)
-  await clock.advance(23 * 60_000)
+  await wait(clock, 23 * 60_000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const line = await ui.find({ type: 'Text', text: /^No update from the agent for 2[23] min of work\./ })
   expect(line?.props?.color).toBe('warning')
   await ui.unmount()
 })
 
-test("state: time between turns, the person's, never makes the state stale; the next turn counts from its start", { timeoutMs: 20_000 }, async ($, on) => {
+test("state: time between turns, the person's, never makes the state stale; the next turn counts from its start", async ($, on) => {
+  stillClocks(on)
   const { clock } = await boot($, on, { git: 'norepo' })
   await send($, clock)
   await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 'turn-1', reason: 'answer' } as never)
   await clock.settle()
   // The person reads for 40 minutes: no turn runs, so no stale line.
-  await clock.advance(40 * 60_000)
+  await wait(clock, 40 * 60_000)
   expect(await mountText($, /^No update from the agent/)).toBeUndefined()
   // A new turn starts: its first 14 minutes are fresh.
   await $.turn.start({ text: 'next', turnId: 'turn-2' } as never)
   await clock.settle()
-  await clock.advance(14 * 60_000)
+  await wait(clock, 14 * 60_000)
   expect(await mountText($, /^No update from the agent/)).toBeUndefined()
-  await clock.advance(2 * 60_000)
+  await wait(clock, 2 * 60_000)
   expect(await mountText($, /^No update from the agent for 16 min of work\./)).toBeTruthy()
 })
 
-test('state: fresh within 15 minutes shows no stale line', { timeoutMs: 20_000 }, async ($, on) => {
+test('state: fresh within 15 minutes shows no stale line', async ($, on) => {
+  stillClocks(on)
   const { clock } = await boot($, on, { git: 'norepo' })
   await send($, clock)
-  await clock.advance(14 * 60_000)
+  await wait(clock, 14 * 60_000)
   expect(await mountText($, /^No update from the agent/)).toBeUndefined()
 })
 
-test('state: all done shows no done line and no stale line: the folded cards say it', { timeoutMs: 20_000 }, async ($, on) => {
+test('state: all done shows no done line and no stale line: the folded cards say it', async ($, on) => {
+  stillClocks(on)
   const { clock } = await boot($, on, { git: 'norepo' })
   await send($, clock, { phase: 0 })
   await send($, clock, { phase: 3 })
-  await clock.advance(60 * 60_000)
+  await wait(clock, 60 * 60_000)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /cards are done/ })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: /^No update from the agent/ })).toBeFalsy()

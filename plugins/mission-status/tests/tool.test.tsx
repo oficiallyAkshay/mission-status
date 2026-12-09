@@ -6,7 +6,7 @@ import { addJob, applyWakeup, hostOf, jobsAtTurnEnd, settleRuns, stopJob } from 
 import { UPDATE_SCHEMA } from '../hooks/update-schema'
 import { applyNotifications, applyOutput, isWatchItem, jobName, spark, trendWord, watchRows } from '../hooks/watches'
 import { type Item, type Summary, type Task } from '../types'
-import { pane, PANE, send } from './fixtures'
+import { pane, PANE, send, stillClocks, wait } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -362,26 +362,28 @@ test('the start\'s state waits for the agent; the agent\'s first state clears th
   expect(after.phases).toEqual(['Plan', 'Build', 'Test', 'Deploy', 'Learn'])
 })
 
-test('stale after 10 minutes of tool calls: a one-line reminder rides on the next step', { timeoutMs: 20_000 }, async ($, on) => {
+test('stale after 10 minutes of tool calls: a one-line reminder rides on the next step', async ($, on) => {
+  stillClocks(on)
   const { clock } = await start($, on)
   await send($, BASE)
-  await clock.advance(REMIND_MS - 1000)
+  await wait(clock, REMIND_MS - 1000)
   expect(ctx(await bash($))).toEqual([])
   await clock.advance(1000)
   expect(ctx(await bash($))).toEqual([REMINDER])
   expect(ctx(await bash($))).toEqual([])
 })
 
-test('the time between turns does not count: after the person is away, the stale window goes on from where it was', { timeoutMs: 20_000 }, async ($, on) => {
+test('the time between turns does not count: after the person is away, the stale window goes on from where it was', async ($, on) => {
+  stillClocks(on)
   on('turn.complete', () => ({ text: '' }))
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   const { clock } = await start($, on)
   await send($, BASE)
-  await clock.advance(REMIND_MS - 2000)
+  await wait(clock, REMIND_MS - 2000)
   expect(ctx(await bash($))).toEqual([])
   await $.turn.complete({ reason: 'answer', answer: 'Done.' } as never)
   // The person is away longer than the window; the next turn is not stale at once.
-  await clock.advance(REMIND_MS)
+  await wait(clock, REMIND_MS)
   await $.prompt.submit({ text: 'go on' } as never)
   expect(ctx(await bash($))).toEqual([])
   await clock.advance(2000)
@@ -400,20 +402,22 @@ test('stale after 3 new task-list steps with no agent update', async ($, on) => 
   expect(ctx(await bash($))).toEqual([])
 })
 
-test('a turn end while stale is held once with a request for an update', { timeoutMs: 20_000 }, async ($, on) => {
+test('a turn end while stale is held once with a request for an update', async ($, on) => {
+  stillClocks(on)
   const { clock } = await start($, on)
   await send($, BASE)
   expect((await $.classic.Stop({ stop_hook_active: false })).block).toBeUndefined()
-  await clock.advance(REMIND_MS)
+  await wait(clock, REMIND_MS)
   expect((await $.classic.Stop({ stop_hook_active: false })).block).toBe(HOLD_TEXT)
   expect((await $.classic.Stop({ stop_hook_active: true })).block).toBeUndefined()
   expect((await $.classic.Stop({ stop_hook_active: false })).block).toBeUndefined()
 })
 
-test('after 2 ignored reminders the state is marked May be out of date; an agent update clears it', { timeoutMs: 20_000 }, async ($, on) => {
+test('after 2 ignored reminders the state is marked May be out of date; an agent update clears it', async ($, on) => {
+  stillClocks(on)
   const { clock } = await start($, on)
   await send($, BASE)
-  await clock.advance(REMIND_MS)
+  await wait(clock, REMIND_MS)
   expect(ctx(await bash($))).toEqual([REMINDER])
   for (let k = 0; k < 3; k++) await bash($) // reminder 1 ignored
   expect((await state($, 'summary')).mayBeOutOfDate).toBe(false)
@@ -429,11 +433,12 @@ test('the standing rule keeps the chat to what unblocks the person', () => {
   expect(RULE).toContain('Send no progress lines, status, recaps, plans or narration in the chat')
 })
 
-test('every 2 minutes with no agent update, a check names the items still in progress', { timeoutMs: 20_000 }, async ($, on) => {
+test('every 2 minutes with no agent update, a check names the items still in progress', async ($, on) => {
+  stillClocks(on)
   const { clock } = await start($, on)
   await send($, { ...BASE, items: [{ phase: 0, name: 'Write the tests', status: 'now' }, { phase: 0, name: 'Read the brief', status: 'done' }] })
   expect(ctx(await bash($))).toEqual([])
-  await clock.advance(CHECK_MS)
+  await wait(clock, CHECK_MS)
   const line = ctx(await bash($))
   expect(line.length).toBe(1)
   expect(line[0]).toContain('Write the tests')
@@ -441,7 +446,7 @@ test('every 2 minutes with no agent update, a check names the items still in pro
   // Once asked, it waits another 2 minutes; an agent update starts the count again.
   expect(ctx(await bash($))).toEqual([])
   await send($, { phase: 0 })
-  await clock.advance(CHECK_MS - 1000)
+  await wait(clock, CHECK_MS - 1000)
   expect(ctx(await bash($))).toEqual([])
 })
 
@@ -457,21 +462,23 @@ test('a turn that ran tool calls and sent no update is held once at its end; a t
   expect((await $.classic.Stop({ stop_hook_active: false })).block).toBeUndefined()
 })
 
-test('where the marker runs, no stale reminder and no held turn end; where traffic is off, both stay', { timeoutMs: 20_000 }, async ($, on) => {
+test('where the marker runs, no stale reminder and no held turn end; where traffic is off, both stay', async ($, on) => {
+  stillClocks(on)
   on('env.get', () => ({ value: undefined }))
   const { clock } = await start($, on)
   await send($, BASE)
-  await clock.advance(REMIND_MS + 1000)
+  await wait(clock, REMIND_MS + 1000)
   expect(ctx(await bash($))).toEqual([])
   expect(((await $.classic.Stop({ stop_hook_active: false } as never)) as { block?: string }).block).toBeUndefined()
 })
 
-test('where the marker runs, a dropped reminder is never counted as ignored, so the pane is not marked May be out of date', { timeoutMs: 20_000 }, async ($, on) => {
+test('where the marker runs, a dropped reminder is never counted as ignored, so the pane is not marked May be out of date', async ($, on) => {
+  stillClocks(on)
   on('env.get', () => ({ value: undefined }))
   const { clock } = await start($, on)
   await send($, BASE)
   for (let round = 0; round < 3; round++) {
-    await clock.advance(REMIND_MS + 1000)
+    await wait(clock, REMIND_MS + 1000)
     expect(ctx(await bash($))).toEqual([])
     for (let k = 0; k < 3; k++) await bash($)
     expect(((await $.classic.Stop({ stop_hook_active: false } as never)) as { block?: string }).block).toBeUndefined()
@@ -481,11 +488,12 @@ test('where the marker runs, a dropped reminder is never counted as ignored, so 
   expect((await state($, 'fresh')).ignored).toBe(0)
 })
 
-test('with nonessential traffic off the marker is off, so the stale reminder still rides on the next step', { timeoutMs: 20_000 }, async ($, on) => {
+test('with nonessential traffic off the marker is off, so the stale reminder still rides on the next step', async ($, on) => {
+  stillClocks(on)
   on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC' ? '1' : undefined }))
   const { clock } = await start($, on)
   await send($, BASE)
-  await clock.advance(REMIND_MS + 1000)
+  await wait(clock, REMIND_MS + 1000)
   expect(ctx(await bash($))).toEqual([REMINDER])
 })
 }
