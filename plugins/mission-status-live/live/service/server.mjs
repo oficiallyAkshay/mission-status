@@ -4,8 +4,9 @@
 
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { stripTypeScriptTypes } from 'node:module'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { PORT_FIRST, PORT_LAST } from '../protocol/api.ts'
@@ -25,6 +26,15 @@ export const VERSION = copyVersion(import.meta.url) ?? '0.0.0'
 export const TICK_MS = 2000
 const PAGE = fileURLToPath(new URL('../page/', import.meta.url))
 const PAGE_FILES = { 'shell.html': 'text/html', 'shell.css': 'text/css', 'shell.mjs': 'text/javascript', 'render.mjs': 'text/javascript', 'registry.mjs': 'text/javascript' }
+// The component catalog the shell loads, and what it imports: the page registry and the protocol's constants, served
+// with their types stripped so the browser runs them.
+const LIVE = fileURLToPath(new URL('../', import.meta.url))
+const PAGE_PARTS = {
+  catalog: name => /^[a-z]+\.(mjs|css)$/.test(name) && !['gallery.mjs', 'fixtures.mjs'].includes(name),
+  page: name => name === 'registry.mjs',
+  protocol: name => /^[a-z]+\.ts$/.test(name),
+}
+const TYPES = { '.mjs': 'text/javascript', '.ts': 'text/javascript', '.css': 'text/css' }
 const BODY_LIMIT = 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/
 
@@ -166,6 +176,14 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     if (req.method === 'GET' && m && PAGE_FILES[m[1]]) {
       if (!cookie || ![...sessions.values()].some(s => s.cookies.has(cookie))) return reply(res, 401, { error: 'no page cookie' })
       return reply(res, 200, readFileSync(join(PAGE, m[1]), 'utf8'), { 'content-type': PAGE_FILES[m[1]] })
+    }
+    const part = /^\/s\/([a-z]+)\/([^/]+)$/.exec(path)
+    if (req.method === 'GET' && part && Object.hasOwn(PAGE_PARTS, part[1])) {
+      if (!cookie || ![...sessions.values()].some(s => s.cookies.has(cookie))) return reply(res, 401, { error: 'no page cookie' })
+      const file = join(LIVE, part[1], part[2])
+      if (!PAGE_PARTS[part[1]](part[2]) || !existsSync(file)) return reply(res, 404, { error: 'not found' })
+      const source = readFileSync(file, 'utf8')
+      return reply(res, 200, extname(file) === '.ts' ? stripTypeScriptTypes(source) : source, { 'content-type': TYPES[extname(file)] })
     }
     if (req.method === 'GET' && m) {
       const id = decodeURIComponent(m[1])

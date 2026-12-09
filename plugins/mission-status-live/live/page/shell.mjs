@@ -11,6 +11,7 @@ const runtime = createRuntime(registry.draws)
 
 // The catalog's own elements register here by name when they load; until then the fallback drawings show.
 globalThis.missionStatus = { register: (name, draw) => { registry.register(name, draw); redrawAll() } }
+import('./catalog/index.mjs').then(catalog => { catalog.registerCatalog(registry.register); redrawAll() }, () => {})
 
 function panelFor(surfaceId) {
   const tab = surfaceId.slice(surfaceId.lastIndexOf(':') + 1)
