@@ -26,6 +26,9 @@ test('update: "Updated to" shows for a minute after a start on a newer version',
   t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
   await fetch(`http://127.0.0.1:${s.port}/v1/hook/claude`, { method: 'POST', headers: { 'x-ms-token': s.token }, body: JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'u1', prompt: 'hi' }) })
   for (let i = 0; i < 100 && !s.sessions.get('u1'); i++) await new Promise(r => setTimeout(r, 10))
+  // Only a watched session is ticked: a page opens on it.
+  const page = await holdStream(s, 'u1')
+  t.after(() => page.destroy())
   s.tick()
   assert.equal(s.sessions.get('u1').view.session.updateLine, 'Updated to 0.2.0')
   assert.equal(readFileSync(join(dir, 'version'), 'utf8'), '0.2.0')

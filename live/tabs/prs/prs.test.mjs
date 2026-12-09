@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { EMPTY_NOTE, foldPrs, KEEP, prRowOf, prsNote, READ_MS, readPrs, STALE_NOTE } from './prs.mjs'
+import { EMPTY_NOTE, foldPrs, KEEP, prRowOf, prsNote, READ_MS, readPrs, RETRY_MAX_MS, RETRY_MS, STALE_NOTE } from './prs.mjs'
 import { emptyView, fold } from '../../service/view.mjs'
 import { openSurface } from '../../page/glue.mjs'
 import { createRuntime, toHtml } from '../../page/render.mjs'
@@ -99,6 +99,26 @@ test('prs: each row is read once a minute and a failed read keeps the last', asy
   assert.equal(calls.filter(c => c.startsWith('pr view 7')).length, 0)
 })
 
+test('prs: a failing gh read is retried with growing waits, and stays stale until a read works', async () => {
+  let fail = true
+  const calls = []
+  const run = async () => { calls.push(now); if (fail) throw new Error('offline'); return JSON.stringify(GH) }
+  const prs = foldPrs(emptyView('claude', 0), made('o/r#9')).prs
+  const waits = new Map()
+  let now = 0
+  // Every 2 s tick for 20 minutes: the reads come at 0, 5, 15, 35 s ... and the wait stops growing at its cap.
+  for (; now <= 1_200_000; now += 2000) assert.equal((await readPrs(prs, { run, now, waits })).failed, true)
+  const gaps = calls.slice(1).map((c, i) => c - calls[i])
+  assert.deepEqual(gaps.slice(0, 4), [RETRY_MS, 2 * RETRY_MS, 4 * RETRY_MS, 8 * RETRY_MS].map(g => Math.ceil(g / 2000) * 2000))
+  for (let i = 1; i < gaps.length; i++) assert.ok(gaps[i] >= gaps[i - 1] && gaps[i] <= RETRY_MAX_MS + 2000)
+  assert.ok(calls.length < 15, `${calls.length} reads in 20 minutes`)
+  // A read that works clears the wait.
+  fail = false
+  now = calls.at(-1) + RETRY_MAX_MS
+  const r = await readPrs(prs, { run, now, waits })
+  assert.deepEqual([Object.keys(r.read), r.failed, waits.size], [['o/r#9'], false, 0])
+})
+
 function draw(view, tab, withCatalog) {
   const reg = createRegistry()
   if (withCatalog) registerCatalog(reg.register)
@@ -113,6 +133,10 @@ test('prs: the PRs tab draws a card from the service\'s view', async t => {
   t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
   const hook = { hook_event_name: 'PostToolUse', session_id: 'p1', tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: 'gh pr create --fill' }, tool_response: { stdout: 'https://github.com/o/r/pull/7' } }
   await fetch(`http://127.0.0.1:${s.port}/v1/hook/claude`, { method: 'POST', headers: { 'x-ms-token': s.token }, body: JSON.stringify(hook) })
+  // A page opens on the session: only a watched session is read from gh.
+  for (let i = 0; i < 100 && !s.sessions.get('p1')?.view.prs['o/r#7']; i++) await new Promise(r => setTimeout(r, 10))
+  const page = await fetch(`http://127.0.0.1:${s.port}/v1/stream/p1`, { headers: { 'x-ms-token': s.token } })
+  t.after(() => page.body.cancel())
   let view
   for (let i = 0; i < 100 && !(view = s.sessions.get('p1')?.view)?.prs['o/r#7']?.readAt; i++) await new Promise(r => setTimeout(r, 10))
   for (const withCatalog of [false, true]) {
