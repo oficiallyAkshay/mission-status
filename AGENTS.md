@@ -45,7 +45,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 - `ui.find` ignores `alt` and `href`: use `findAll` and filter in the test.
 - The plugin's test files share the mounted pane (`PANE`, `pane()`) and the update call (`send`, `sendWith()`) from `plugins/mission-status/tests/fixtures.ts`.
 - A pane rule copied by hand into `live/` or `site/` is listed in `tests/parity.test.mjs`, which fails when a copy differs from the pane. Add a row there for each new copy.
-- Tests that advance many minutes of virtual time set `timeoutMs`.
+- A test that waits minutes of virtual time calls `stillClocks(on)` before its mock clock and `wait(clock, ms)` from `plugins/mission-status/tests/fixtures.ts`: the pane's 1 s and 5 s clocks stay off, so the clock jumps at once. A test that needs those clocks to run for minutes sets `timeoutMs`.
 - CI runs the plugin test files in two legs of the `test` job in `.github/workflows/ci.yml`. Add a new test file to one leg; `node --test tests/ci.test.mjs` fails when a file is in no leg or in two. `bash scripts/plugin-test-leg.sh <test files>` runs some files alone.
 - Raise `CLAUDE_CODE_VERSION` only as `docs/engine.md` says: 2.1.337 can hang the plugin tests, and `node scripts/check-engine.mjs` refuses it and later versions until a passing run is recorded there.
 

@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { expand } from '../hooks/doc'
 import { clean, COMMON, CONSENT_KEY, ENDPOINT, EVENTS, FLUSH_MS, hashOf, ID_KEY, isProgressAsk, KEY, NOTICE_KEY, PROGRESS_WORDS, renderErrorCode, SECRET_KEY, updateEvent, updateFailedCode, uuid4 } from '../hooks/metrics'
 import { asks, bound } from '../hooks/quiet'
-import { pane, PANE } from './fixtures'
+import { pane, PANE, stillClocks, wait } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -327,10 +327,11 @@ test('before the start nothing counts: no real work, no prompt sort, no drawing;
 // after its failed calls, and the reminders reach the agent.
 const markerOff = (on: any) => on('state.get', { plugin: 'mission-status', key: 'marks' }, () => ({ value: { value: { marks: {}, fails: 3 }, version: 1 } }))
 
-test('stale_reminder: 10 minutes after the start with no agent state, then update_after_reminder yes within 3 steps', { timeoutMs: 20_000 }, async ($, on) => {
+test('stale_reminder: 10 minutes after the start with no agent state, then update_after_reminder yes within 3 steps', async ($, on) => {
+  stillClocks(on)
   markerOff(on)
   const w = await start($, on, { store: consented })
-  await w.clock.advance(10 * 60_000)
+  await wait(w.clock, 10 * 60_000)
   await work($, 1)
   await work($, 2)
   await tool($, 'mcp__mission-status__update', { project: 'P', stage: 'build', phase: 0 })
@@ -353,12 +354,13 @@ test('stale_reminder: 3 new task steps with no update, then update_after_reminde
   expect(named(w, 'update_after_reminder').map(x => x.properties.followed)).toEqual(['no'])
 })
 
-test('stale_reminder: 10 minutes of tool calls with no update, once per stale stretch', { timeoutMs: 20_000 }, async ($, on) => {
+test('stale_reminder: 10 minutes of tool calls with no update, once per stale stretch', async ($, on) => {
+  stillClocks(on)
   markerOff(on)
   const w = await start($, on, { store: consented })
   await tool($, 'mcp__mission-status__update', { project: 'P', stage: 'build', phase: 0 })
   await work($, 1)
-  await w.clock.advance(10 * 60_000)
+  await wait(w.clock, 10 * 60_000)
   await work($, 1)
   await work($, 1)
   await tool($, 'mcp__mission-status__update', { project: 'P', stage: 'build', phase: 1 })
