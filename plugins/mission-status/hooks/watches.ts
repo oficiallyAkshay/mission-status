@@ -18,7 +18,7 @@ export const ENDED_KEEP = 8
 //   PROGRESS: <text>                    how far it is ("4 of 6 checks")
 //   DONE: <text>                        the watch found what it waited for and ends
 //   PANEL: <JSON object>                one Dashboard panel entry, with the update tool's panels fields
-const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
+export const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
 
 export const SHAPES: readonly WatchShape[] = ['until', 'stream', 'trend']
 

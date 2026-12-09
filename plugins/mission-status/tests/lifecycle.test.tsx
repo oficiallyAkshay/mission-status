@@ -5,6 +5,7 @@ import { CHECK_EVERY_MS, isNewer, RELEASES_URL, releaseVersion, RELOAD_LIMIT_MS 
 import { MANUAL_COMMAND, updateText } from '../hooks/update-line'
 import { CONSENT_KEY } from '../hooks/metrics'
 import { TEMPLATES_KEY } from '../hooks/model'
+import { pane, PANE, send } from './fixtures'
 
 // Each block below was one test file. The blocks keep their own helpers and state; one file runs in one child.
 
@@ -15,12 +16,6 @@ const COMPOSE = { model: 'm', promptModel: 'm', surfaces: ['desktop'], tools: []
 
 // ---- the start: nothing of Mission status before it
 {
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
-} as const
 const UPDATE = 'mcp__mission-status__update'
 const SLOT = 'pane-start-session-0001'
 const STEPS = [
@@ -72,7 +67,7 @@ const type = async ($: any, w: { prompts: any[] }, text: string, origin: unknown
 }
 const ruleIds = async ($: any) => ((await $.prompt.compose(COMPOSE as never)) as { sections: { id: string }[] }).sections.map(x => x.id)
 const stages = async ($: any) => {
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   const out = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
   await ui.unmount()
   return out
@@ -215,7 +210,7 @@ test('a plugin reload keeps a started session running, with its update tool; an 
   expect((await $.tool.call({ tool: UPDATE, project: 'P', phase: 0 } as never)).deny).toBeUndefined()
   // A goal in a started session sets the goal line.
   await type($, s.w, '/goal Ship the start')
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: /^Ship the start$/ })).toBeTruthy()
   await ui.unmount()
 })
@@ -906,12 +901,6 @@ test('a second session start leaves one 6 h check timer, not two', { timeoutMs: 
 // ---- the build stamp of a development copy
 {
 const SHA = '0123456789abcdef0123456789abcdef01234567'
-const PANE = {
-  plugin: 'mission-status',
-  component: 'Pane',
-  requestId: 'progress',
-  props: { title: 'Progress', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-} as const
 
 // Loads the plugin once, as a reload does, and keeps each file it writes; the manifest is the copy's own.
 // commit null: the code's own stamp, which is empty in the repository.
@@ -1046,7 +1035,6 @@ const ARCHIVE = 'mcp__ccd_session_mgmt__archive_session'
 const old = (at: number, goalLine = '') => ({ summary: { project: 'Old', phases: ['Plan'], phase: 0, items: [], goalLine }, tasks: [], at })
 const padded = (prefix: string, k: number) => `pane-${prefix}-${String(k).padStart(3, '0')}`
 const panes = (kept: Map<string, unknown>) => [...kept.keys()].filter(k => k.startsWith('pane-'))
-const send = ($: any, args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never)
 const savedOf = (kept: Map<string, unknown>) => kept.get(SLOT) as { summary?: { project?: string; items?: { status?: string }[] } } | undefined
 
 type Boot = { interactive?: boolean; unstarted?: boolean; kept?: Record<string, unknown>; refuse?: (key: string) => boolean; archive?: () => unknown }
