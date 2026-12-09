@@ -25,7 +25,7 @@ if [ -z "$CC_TYPES" ] || [ ! -f "$CC_TYPES" ]; then
 fi
 LOG="${LOG:-/tmp/mission-status-check-$(date +%s).log}"
 FAIL=0
-version_at() { git show "$1:plugins/mission-status/.claude-plugin/plugin.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version'; }
+version_at() { git show "$1:$2/.claude-plugin/plugin.json" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version'; } # version_at <commit> <plugin folder>
 {
   echo "[$(date -u +%FT%TZ)] engine $("$CLAUDE" --version 2>/dev/null)"; echo "[$(date -u +%FT%TZ)] validate"
   "$CLAUDE" plugin validate . 2>&1 | grep -E "✘|✔|❯"
@@ -50,26 +50,38 @@ version_at() { git show "$1:plugins/mission-status/.claude-plugin/plugin.json" |
     echo "version check FAILED: could not fetch main from origin: this check needs the remote named origin"; FAIL=1
   else
     if (cd ../.. && bash scripts/check-version.sh "$MAIN" HEAD); then echo "version check passed"; else echo "version check FAILED"; FAIL=1; fi
-    # A new version must not be the version that another open pull request claims.
-    if ! WAS=$(version_at "$MAIN") || ! NOW=$(version_at HEAD); then
-      echo "claimed version FAILED: could not read the plugin's version"; FAIL=1
-    elif [ "$WAS" != "$NOW" ]; then
-      echo "[$(date -u +%FT%TZ)] claimed version"
-      if ! PRS=$(gh pr list --state open --limit 1000 --json number,headRefName --jq '.[] | "\(.number) \(.headRefName)"'); then
-        echo "claimed version FAILED: could not read the open pull requests: this check needs gh, signed in"; FAIL=1
-      else
-        BRANCH=$(git branch --show-current); CLAIMED=0
-        while read -r NUMBER HEAD_BRANCH; do
-          [ -z "$NUMBER" ] || [ "$HEAD_BRANCH" = "$BRANCH" ] && continue
-          if ! git fetch -q origin "refs/pull/$NUMBER/head" </dev/null || ! THEIRS=$(version_at FETCH_HEAD); then
-            echo "claimed version FAILED: could not read the version of pull request $NUMBER"; CLAIMED=1
-          elif [ "$THEIRS" = "$NOW" ]; then
-            echo "claimed version FAILED: pull request $NUMBER already claims $NOW: raise the version again"; CLAIMED=1
-          fi
-        done <<< "$PRS"
-        if [ "$CLAIMED" -eq 0 ]; then echo "no other open pull request claims $NOW"; else FAIL=1; fi
+    # A new version of any plugin must not be the version that another open pull request claims for that plugin.
+    # The open pull requests are read once, and only when a plugin's version moved.
+    PRS=""; PRS_READ=0; BRANCH=$(git branch --show-current)
+    for DIR in $(cd ../.. && git ls-tree -d --name-only HEAD plugins/); do
+      git cat-file -e "HEAD:$DIR/.claude-plugin/plugin.json" 2>/dev/null || continue
+      WAS=""; git cat-file -e "$MAIN:$DIR/.claude-plugin/plugin.json" 2>/dev/null && { WAS=$(version_at "$MAIN" "$DIR") || WAS="?"; }
+      if [ "$WAS" = "?" ] || ! NOW=$(version_at HEAD "$DIR"); then
+        echo "claimed version FAILED: could not read the version of $DIR"; FAIL=1; continue
       fi
-    fi
+      [ "$WAS" = "$NOW" ] && continue
+      echo "[$(date -u +%FT%TZ)] claimed version of $DIR"
+      if [ "$PRS_READ" -eq 0 ]; then
+        if PRS=$(gh pr list --state open --limit 1000 --json number,headRefName --jq '.[] | "\(.number) \(.headRefName)"'); then PRS_READ=1; else PRS_READ=2; fi
+      fi
+      if [ "$PRS_READ" -eq 2 ]; then
+        echo "claimed version FAILED: could not read the open pull requests: this check needs gh, signed in"; FAIL=1; continue
+      fi
+      CLAIMED=0
+      while read -r NUMBER HEAD_BRANCH; do
+        [ -z "$NUMBER" ] || [ "$HEAD_BRANCH" = "$BRANCH" ] && continue
+        if ! git fetch -q origin "refs/pull/$NUMBER/head" </dev/null; then
+          echo "claimed version FAILED: could not read the version of pull request $NUMBER"; CLAIMED=1
+        elif ! git cat-file -e "FETCH_HEAD:$DIR/.claude-plugin/plugin.json" 2>/dev/null; then
+          continue
+        elif ! THEIRS=$(version_at FETCH_HEAD "$DIR"); then
+          echo "claimed version FAILED: could not read the version of pull request $NUMBER"; CLAIMED=1
+        elif [ "$THEIRS" = "$NOW" ]; then
+          echo "claimed version FAILED: pull request $NUMBER already claims $NOW for $DIR: raise the version again"; CLAIMED=1
+        fi
+      done <<< "$PRS"
+      if [ "$CLAIMED" -eq 0 ]; then echo "no other open pull request claims $NOW for $DIR"; else FAIL=1; fi
+    done
   fi
   [ "$FAIL" -eq 0 ] && RESULT=passed || RESULT=FAILED
   echo "check $RESULT; full test log: $(cd ../.. && pwd)/.test-log/plugin-test.log"
