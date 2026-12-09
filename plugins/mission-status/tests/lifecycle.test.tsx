@@ -70,7 +70,7 @@ const type = async ($: any, w: { prompts: any[] }, text: string, origin: unknown
   await $.prompt.submit({ text, origin, wait: false } as never)
   return (w.prompts.at(-1)?.context ?? []) as string[]
 }
-const rule = async ($: any) => ((await $.prompt.compose(COMPOSE as never)) as { sections: { id: string }[] }).sections.length
+const ruleIds = async ($: any) => ((await $.prompt.compose(COMPOSE as never)) as { sections: { id: string }[] }).sections.map(x => x.id)
 const stages = async ($: any) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const out = (await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props?.alt ?? ''))
@@ -92,12 +92,12 @@ const busy = async ($: any, s: { w: any; clock: any }) => {
   return said.filter(x => x !== undefined && JSON.stringify(x) !== '[]')
 }
 
-test('before the start: a task list, a goal, a compaction and many tool calls open no pane and no Welcome, and the session has no update tool, text, reminder or held turn', { timeoutMs: 30_000 }, async ($, on) => {
+test('before the start: a task list, a goal, a compaction and many tool calls open no pane and no Welcome, and the session has only the goal row (its tool and its rule): no update tool, text, reminder or held turn', { timeoutMs: 30_000 }, async ($, on) => {
   const s = await boot($, on)
   expect(await busy($, s)).toEqual([])
-  expect(await rule($)).toBe(0)
+  expect(await ruleIds($)).toEqual(['mission-status:goals'])
   expect(s.opened).toEqual([])
-  expect(s.tools).toEqual([])
+  expect(s.tools).toEqual(['goals'])
   expect(s.runs).toEqual([])
   expect(s.w.modelCalls).toBe(0)
   expect(s.commands).toContain('mission-status')
