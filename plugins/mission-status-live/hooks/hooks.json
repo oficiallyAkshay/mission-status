@@ -18,17 +18,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -38,17 +30,9 @@
         "matcher": "*",
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -58,17 +42,9 @@
         "matcher": "*",
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -78,17 +54,9 @@
         "matcher": "*",
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -97,17 +65,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -116,17 +76,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -135,17 +87,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -154,17 +98,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -173,17 +109,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -192,17 +120,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -211,17 +131,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }
@@ -230,17 +142,9 @@
       {
         "hooks": [
           {
-            "type": "http",
-            "url": "http://127.0.0.1:47800/v1/hook/claude",
-            "headers": {
-              "x-ms-token": "$MS_LIVE_TOKEN",
-              "x-ms-writer": "$MS_LIVE_WRITER"
-            },
-            "allowedEnvVars": [
-              "MS_LIVE_TOKEN",
-              "MS_LIVE_WRITER"
-            ],
-            "timeout": 1
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs\" post || true",
+            "timeout": 2
           }
         ]
       }

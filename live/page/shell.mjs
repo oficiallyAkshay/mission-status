@@ -45,16 +45,20 @@ for (const button of document.querySelectorAll('[role="tab"]')) {
   })
 }
 
-// Loading until the first message; "could not load" when the stream fails or stays silent for 10 s. The last good
+// Loading until the first message; "not connected" when the stream fails or stays silent for 10 s. The last good
 // drawing stays on screen under the message.
 const state = document.getElementById('state')
 let loaded = false
-const say = text => { state.textContent = text; state.hidden = !text }
-const silent = setTimeout(() => { if (!loaded) say('Could not load the session: the live service sent nothing in 10 seconds.') }, 10_000)
+const say = (text, offline = false) => {
+  state.textContent = text
+  state.hidden = !text
+  state.classList.toggle('ms-state-offline', offline)
+}
+const silent = setTimeout(() => { if (!loaded) say('Not connected: the live service sent nothing in 10 seconds.', true) }, 10_000)
 
 const stream = new EventSource(`/v1/stream/${encodeURIComponent(session)}`)
 stream.onopen = () => { if (loaded) say('') }
-stream.onerror = () => say(loaded ? 'Could not reach the live service. Showing the last view; it retries by itself.' : 'Could not load the session: the live service does not answer.')
+stream.onerror = () => say(loaded ? 'Not connected to the live service. Showing the last view; it retries by itself.' : 'Not connected: the live service does not answer.', true)
 stream.onmessage = e => {
   let message
   try { message = JSON.parse(e.data) } catch { return }

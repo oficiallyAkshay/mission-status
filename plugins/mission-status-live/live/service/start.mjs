@@ -1,7 +1,8 @@
 // The plugin's SessionStart command hook (fixed rule 7): it marks the session as live for the pane, starts the
 // service when none of ours answers, and hands it the session's start. It prints nothing (a SessionStart hook's
 // output reaches the agent), never fails the session, and returns at once in a writer's own run (fixed rule 5).
-// usage: node live/service/start.mjs < hook JSON
+// With `post`, it is the hook of every other event (postHook).
+// usage: node live/service/start.mjs [post] < hook JSON
 
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
@@ -14,14 +15,16 @@ import { copyVersion, isNewer } from '../port/update.mjs'
 const SERVER = fileURLToPath(new URL('./server.mjs', import.meta.url))
 const WAIT_MS = 2000
 
-// The signature of our own service, its port read from its file; null when none answers.
+// The signature of our own service: its name, and the port and pid it wrote to its files; null when none answers.
+// Only this check's GET goes to the port before it passes, and it carries no token and no payload.
 export async function signature(dir) {
   const port = Number(readText(join(dir, 'port')))
+  const pid = Number(readText(join(dir, 'pid')))
   if (!Number.isInteger(port) || port <= 0) return null
   try {
     const r = await fetch(`http://127.0.0.1:${port}/.well-known/mission-status`, { signal: AbortSignal.timeout(300) })
     const sig = await r.json()
-    return sig?.name === 'mission-status-live' && sig.port === port ? sig : null
+    return sig?.name === 'mission-status-live' && sig.port === port && sig.pid === pid ? sig : null
   } catch { return null }
 }
 
@@ -70,6 +73,18 @@ export async function startHook(input, { env = process.env, spawnServer = defaul
   return 'sent'
 }
 
+// The plugin's hook for every other event: the hook JSON goes, with the token, only to our own service once its
+// signature answers. When it does not (no service, or another program on the port), nothing is sent.
+export async function postHook(input, { env = process.env } = {}) {
+  if (isWriterRun(env)) return 'writer'
+  const dir = stateDir(env)
+  const token = readText(join(dir, 'token'))
+  const sig = token ? await signature(dir) : null
+  if (!sig) return 'no service'
+  await fetch(`http://127.0.0.1:${sig.port}/v1/hook/claude`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ms-token': token }, body: input, signal: AbortSignal.timeout(500) }).catch(() => undefined)
+  return 'sent'
+}
+
 function defaultSpawn(env) {
   spawn(process.execPath, [SERVER], { detached: true, stdio: 'ignore', env: { ...env, MS_LIVE_WRITER: '' } }).unref()
 }
@@ -81,7 +96,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     let input = ''
     process.stdin.setEncoding('utf8')
     for await (const c of process.stdin) input += c
-    await startHook(input).catch(() => undefined)
+    await (process.argv[2] === 'post' ? postHook(input) : startHook(input)).catch(() => undefined)
   }
   process.exit(0)
 }

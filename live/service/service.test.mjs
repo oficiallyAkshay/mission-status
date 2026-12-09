@@ -4,13 +4,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PORT_FIRST } from '../protocol/api.ts'
 import { cut, fromClaude, INPUT_LIMIT, redact } from './ingest.mjs'
 import { startService } from './server.mjs'
-import { startHook } from './start.mjs'
+import { postHook, startHook } from './start.mjs'
 import { KEEP_MS, prune } from './state.mjs'
 import { PARTS, TARGET } from './vendor.mjs'
 
@@ -189,18 +189,60 @@ test('Claude hook payloads map to the shared event kinds', () => {
   assert.equal(fromClaude({ hook_event_name: 'Unknown', session_id: 'a1' }), null)
 })
 
-test('every http hook of the live plugin has a 1 second timeout and posts to the service with the token and the writer flag', () => {
+test('no hook of the live plugin posts to a fixed port: every event goes through the start script, which checks the service first', () => {
   const config = JSON.parse(readFileSync(join(ROOT, 'plugins/mission-status-live/hooks/hooks.json'), 'utf8'))
   assert.deepEqual(config.modules, ['./register.tsx'])
   const all = Object.entries(config.hooks).flatMap(([event, groups]) => groups.flatMap(g => g.hooks.map(h => ({ event, ...h }))))
-  const http = all.filter(h => h.type === 'http')
-  assert.ok(http.length >= 10)
-  for (const h of http) {
-    assert.equal(h.timeout, 1, h.event)
-    assert.equal(h.url, `http://127.0.0.1:${PORT_FIRST}/v1/hook/claude`)
-    assert.deepEqual(h.headers, { 'x-ms-token': '$MS_LIVE_TOKEN', 'x-ms-writer': '$MS_LIVE_WRITER' })
+  assert.ok(all.length >= 11)
+  for (const h of all) {
+    assert.equal(h.type, 'command', h.event)
+    assert.ok(h.timeout <= 5, h.event)
+    const mode = h.event === 'SessionStart' ? '' : ' post'
+    assert.equal(h.command, `node "\${CLAUDE_PLUGIN_ROOT}/live/service/start.mjs"${mode} || true`, h.event)
   }
-  assert.deepEqual(all.filter(h => h.type !== 'http').map(h => [h.event, h.type]), [['SessionStart', 'command']])
+  assert.doesNotMatch(JSON.stringify(config), new RegExp(String(PORT_FIRST)))
+})
+
+// A program that is not the service: it answers every request and records it.
+async function foreign(t) {
+  const seen = []
+  const server = createServer((req, res) => {
+    let body = ''
+    req.on('data', c => (body += c)).on('end', () => { seen.push({ method: req.method, url: req.url, token: req.headers['x-ms-token'] ?? null, body }); res.end('{}') })
+  })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise(r => server.close(r)))
+  return { port: server.address().port, seen }
+}
+
+test('with another program on the port, the plugin sends it nothing: no token and no payload', async t => {
+  const other = await foreign(t)
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  // A stale port file: our service is gone and another program now holds its port.
+  writeFileSync(join(dir, 'port'), String(other.port))
+  writeFileSync(join(dir, 'pid'), '1')
+  writeFileSync(join(dir, 'token'), 'made-up-token')
+  const input = JSON.stringify(pre('tu-9', { command: 'x' }))
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir } }), 'no service')
+  assert.deepEqual(other.seen.filter(r => r.method !== 'GET' || r.token || r.body), [])
+  // One that copies the signature's name is still not ours: its pid and port are not the ones the service wrote.
+  const fake = createServer((req, res) => res.end(JSON.stringify({ name: 'mission-status-live', version: '9', pid: 1, port: 1 })))
+  await new Promise(r => fake.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise(r => fake.close(r)))
+  writeFileSync(join(dir, 'port'), String(fake.address().port))
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir } }), 'no service')
+})
+
+test('a hook event reaches our own service on whatever port it won, and never the program on the first port', async t => {
+  const other = await foreign(t)
+  const s = await service(t)
+  const input = JSON.stringify(pre('tu-10', { command: 'x' }))
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: s.dir } }), 'sent')
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: s.dir, MS_LIVE_WRITER: '1' } }), 'writer')
+  await new Promise(r => setTimeout(r, 50))
+  assert.match(readFileSync(join(s.dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8'), /tu-10/)
+  assert.deepEqual(other.seen, [])
 })
 
 test('the live plugin carries a current copy of the service, the protocol and the page', () => {

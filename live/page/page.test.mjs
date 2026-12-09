@@ -161,3 +161,36 @@ test('the template store keeps its folder private and lists the most used first'
   assert.equal(statSync(join(dir, 'templates', 'rare.json')).mode & 0o777, 0o600)
   assert.equal(await store.get('../escape'), null)
 })
+
+// The shell's script with a stand-in document and stream, so its state line can be read after each stream event.
+async function loadShell(t) {
+  const classes = new Set()
+  const state = { textContent: 'Loading the session…', hidden: false, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)), contains: c => classes.has(c) } }
+  const streams = []
+  const saved = { document: globalThis.document, location: globalThis.location, EventSource: globalThis.EventSource }
+  globalThis.document = { getElementById: id => (id === 'state' ? state : null), querySelectorAll: () => [] }
+  globalThis.location = { pathname: '/s/sess-1' }
+  globalThis.EventSource = class { constructor(url) { this.url = url; streams.push(this) } }
+  t.after(() => Object.assign(globalThis, saved))
+  await import(`./shell.mjs?t=${Date.now()}`)
+  return { state, stream: streams[0], offline: () => classes.has('ms-state-offline') }
+}
+
+test('the page shows a visible not-connected state when the live service cannot be reached, and clears it on reconnect', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const { state, stream, offline } = await loadShell(t)
+  assert.equal(stream.url, '/v1/stream/sess-1')
+  stream.onerror()
+  assert.equal(state.hidden, false)
+  assert.match(state.textContent, /^Not connected/)
+  assert.ok(offline())
+  for (const m of openSurface('sess-1', 'current', view())) stream.onmessage({ data: JSON.stringify(m) })
+  assert.equal(offline(), false)
+  stream.onerror()
+  assert.match(state.textContent, /^Not connected to the live service/)
+  assert.ok(offline())
+  stream.onopen()
+  assert.equal(state.hidden, true)
+  assert.equal(offline(), false)
+  assert.match(readFileSync(new URL('./shell.css', import.meta.url), 'utf8'), /\.ms-state-offline \{[^}]*var\(--red\)/)
+})

@@ -40,8 +40,9 @@ export interface SessionInfo {
   lastEventAt: number
 }
 
-// Hook timing: every http hook sets `timeout: 1` (whole seconds, the smallest allowed) and keeps onFailure at
-// continue, so a hung service never holds the agent. The service's own reply target is under 50 ms.
+// Hook timing: every hook posts through `start.mjs post` with `timeout: 2` and never fails, so a hung service never
+// holds the agent. It posts only after the signature matches the port and pid files. The service's own reply target
+// is under 50 ms.
 export const REPLY_TARGET_MS = 50
 
 // Redaction at ingest, before anything is written or streamed: values of keys matching

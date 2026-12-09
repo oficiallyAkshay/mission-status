@@ -22,10 +22,11 @@ Every writer runs the app's own CLI with `MS_LIVE_WRITER=1`. Every hook calls `i
 `writer/guard.mjs` first and returns at once when it is true, so a writer never starts a view or another writer.
 
 The plugin `plugins/mission-status-live/` is the route in Claude Code: its SessionStart command hook starts the service
-and writes a flag that keeps the pane from opening by itself, its http hooks (each with a 1 second timeout) post every
-other event, and its mod opens the session's page in the desktop app's browser pane once per session. The http hooks
-post to port 47800 only, so the service must win that port; it reads its token from `MS_LIVE_TOKEN`, which the mod
-sets. It carries a copy of the service, the protocol and the page: after a change to them, run
+and writes a flag that keeps the pane from opening by itself, its other hooks (`start.mjs post`, each with a 2 second
+timeout) post every other event, and its mod opens the session's page in the desktop app's browser pane once per
+session. The hooks and the mod send the token and the payload only after the service's signature names the port and
+pid it wrote to its files, so a program on the port gets nothing. The page shows "Not connected" when its stream
+fails. It carries a copy of the service, the protocol and the page: after a change to them, run
 `node live/service/vendor.mjs` (CI fails on a stale copy). It needs Node 22.18 or later.
 
 ## Progress parity (Current)
