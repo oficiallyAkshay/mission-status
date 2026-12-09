@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -152,6 +153,48 @@ test('only the signature answers without the token; a foreign Host or Origin is 
   assert.equal((await call(s.port, '/s/shell.mjs', { headers: { cookie } })).status, 200)
   assert.equal(statSync(s.dir).mode & 0o777, 0o700)
   assert.equal(statSync(join(s.dir, 'token')).mode & 0o777, 0o600)
+})
+
+test('the page loads the component catalog: its look, and every module it reaches served as plain JavaScript', async t => {
+  const s = await service(t)
+  const { url, cookie } = await openPage(s, 'sess-cat')
+  const get = path => call(s.port, path, { headers: { cookie } })
+  assert.match((await get(url.pathname)).text, /href="\.\/catalog\/catalog\.css"/)
+  const css = await get('/s/catalog/catalog.css')
+  assert.deepEqual([css.status, css.headers['content-type']], [200, 'text/css'])
+  assert.equal((await call(s.port, '/s/catalog/index.mjs')).status, 401, 'the catalog needs the page cookie')
+  assert.equal((await get('/s/catalog/catalog.test.mjs')).status, 404)
+
+  // Follow every import from the shell, as the browser does, and keep each file under its page path.
+  const dir = mkdtempSync(join(tmpdir(), 'ms-page-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const seen = new Set()
+  const queue = ['/s/shell.mjs']
+  while (queue.length) {
+    const path = queue.shift()
+    if (seen.has(path)) continue
+    seen.add(path)
+    const r = await get(path)
+    assert.deepEqual([r.status, r.headers['content-type']], [200, 'text/javascript'], path)
+    const file = join(dir, path)
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, r.text)
+    const plain = join(dir, `check-${seen.size}.mjs`)
+    writeFileSync(plain, r.text)
+    assert.equal(spawnSync(process.execPath, ['--check', plain]).status, 0, `${path} parses as JavaScript`)
+    for (const [, spec] of r.text.matchAll(/(?:from|import\()\s*'(\.[^']+)'/g)) queue.push(new URL(spec, `http://x${path}`).pathname)
+  }
+  assert.ok(seen.has('/s/catalog/index.mjs'), 'the shell imports the catalog')
+
+  // The served catalog draws Chart, Sparkline and a Timeline entry's time, which the fallbacks leave out.
+  const { registerCatalog } = await import(join(dir, 's/catalog/index.mjs'))
+  const { createRegistry } = await import(join(dir, 's/registry.mjs'))
+  const registry = createRegistry()
+  registerCatalog(registry.register)
+  const flat = node => (node && typeof node === 'object' ? [node.tag, ...node.children.flatMap(flat)] : [String(node)])
+  assert.ok(flat(registry.draws.Chart({ columns: [{ id: 'mins', label: 'minutes' }], rows: [{ id: 'a', label: 'a', cells: { mins: 3 } }, { id: 'b', label: 'b', cells: { mins: 5 } }] })).length > 3, 'Chart draws bars')
+  assert.ok(flat(registry.draws.Sparkline({ series: [1, 4, 2] })).length > 1, 'Sparkline draws a line')
+  assert.ok(flat(registry.draws.TimelineEntry({ verb: 'ran', title: 'tests', at: Date.UTC(2026, 0, 1, 9, 30) })).includes('time'), 'a Timeline entry shows its time')
 })
 
 test('one instance per machine: a second start finds the lock and exits; a stop removes only its own files', async t => {
