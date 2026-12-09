@@ -186,9 +186,38 @@ function stepPulseSvg(name, k, running, now = 0) {
   const id = uid("shimmer", name, w);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="16">${style}<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="${B}" y1="0" y2="0"><stop class="s0" offset="0"/><stop class="s1" offset=".5"/><stop class="s0" offset="1"/><animateTransform attributeName="gradientTransform" type="translate" values="${-B};${w + B}" dur="1.6s" begin="${phaseBegin(now, 1600, k * 250)}" repeatCount="indefinite"/></linearGradient></defs><text x="0" y="12" fill="url(#${id})" style="font:400 12px ${FONT}">${esc(name)}</text></svg>`;
 }
+const GOAL_METER_W = 84;
+const GOAL_SEGMENTS = 12;
+function goalMeterSvg(done, of) {
+  const H = 6;
+  const n = Math.max(1, of);
+  const k = Math.max(0, Math.min(n, done));
+  const isDone = k === n;
+  const id = uid("goal", k, n);
+  const style = `<style>.${id}f{fill:${isDone ? GREEN : ACCENT}}.${id}e{fill:#fff;fill-opacity:.13}@media (prefers-color-scheme:light){.${id}f{fill:${isDone ? LIGHT.green : LIGHT.accent}}.${id}e{fill:#000;fill-opacity:.1}}</style>`;
+  let body = "";
+  if (n <= GOAL_SEGMENTS) {
+    const gap = 2;
+    const w = (GOAL_METER_W - gap * (n - 1)) / n;
+    for (let i = 0; i < n; i++) body += `<rect class="${id}${i < k ? "f" : "e"}" x="${(i * (w + gap)).toFixed(2)}" y="0" width="${w.toFixed(2)}" height="${H}" rx="1.5"/>`;
+  } else {
+    body = `<rect class="${id}e" width="${GOAL_METER_W}" height="${H}" rx="3"/><rect class="${id}f" width="${(GOAL_METER_W * k / n).toFixed(2)}" height="${H}" rx="3"/>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${GOAL_METER_W}" height="${H}">${style}${body}</svg>`;
+}
+const LIVE_H = 17;
+const liveWordWidth = (text) => textWidth(text, 12) + 6;
+function liveWordSvg(text) {
+  const id = uid("live", text);
+  const style = `.${id}t{font:500 12px ${FONT};fill:#B4AAF7}@media (prefers-color-scheme:light){.${id}t{fill:${LIGHT.accent}}}@keyframes ${id}in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.${id}t{animation:${id}in .3s ease-out both}@media (prefers-reduced-motion:reduce){.${id}t{animation:none}}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${liveWordWidth(text)}" height="${LIVE_H}"><style>${style}</style><text class="${id}t" x="0" y="12.5">${esc(text)}</text></svg>`;
+}
 export {
   DARK_PAGE,
+  GOAL_METER_W,
+  GOAL_SEGMENTS,
   LIGHT,
+  LIVE_H,
   badgeSvg,
   branchIconSvg,
   checkIconSvg,
@@ -196,6 +225,9 @@ export {
   exitSvg,
   failedBadgeSvg,
   flowLineSvg,
+  goalMeterSvg,
+  liveWordSvg,
+  liveWordWidth,
   needsBadgeSvg,
   phaseBegin,
   prIconSvg,
