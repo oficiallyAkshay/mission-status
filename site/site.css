@@ -677,6 +677,13 @@ section.hero .pick .missions button:not([data-key="agent"]) { padding: 9px 10px;
 @media (max-width: 700px) { .repo-stats { flex-wrap: wrap; width: auto; } .repo-stats div { min-width: 0; flex: 1 1 40%; } section.hero { overflow-x: clip; } }
 @media (max-width: 800px) { .faq { grid-template-columns: 1fr; padding: 80px 0 60px; } .faq h2 { position: static; } .qa summary { font-size: 18px; } }
 @media (max-width: 900px) { .lw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Tablet first screen (701 to 900): the headline starts below the logo, and the demo window shows whole, without the chat column. */
+@media (min-width: 701px) and (max-width: 900px) {
+  section.hero .hero-copy { padding-top: 104px; }
+  section.hero .window { left: 16px; right: 16px; width: auto; zoom: 1; }
+  section.hero .window-body { grid-template-columns: minmax(0, 1fr); }
+  section.hero .chat { display: none; }
+}
 /* Phone layout of the hero and the glance story. The hero shows the pane alone, whole; the glance keeps its scroll story, copy above the drawing. */
 @media (max-width: 700px) {
   section.hero .hero-copy { padding-top: 104px; }
