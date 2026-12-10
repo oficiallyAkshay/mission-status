@@ -152,8 +152,8 @@ section.hero .window-body { grid-template-columns: 1fr 460px; }
 .glance { position: relative; height: 480vh; margin-top: 60px; }
 .glance-sticky { position: sticky; top: 70px; height: calc(100vh - 90px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 520px); gap: 60px; align-items: center; }
 .glance-k { margin: 0 0 18px; font-size: 15px; font-weight: 700; color: var(--accent-ink); }
-.glance-feats { position: relative; height: 190px; }
-.gf { position: absolute; inset: 0; opacity: 0; transform: translateY(18px); transition: opacity .5s, transform .5s var(--ease); }
+.glance-feats { display: grid; margin-bottom: 28px; }
+.gf { grid-area: 1 / 1; opacity: 0; transform: translateY(18px); transition: opacity .5s, transform .5s var(--ease); }
 .gf.on { opacity: 1; transform: none; }
 .gf h3 { margin: 0 0 10px; font-size: clamp(36px, 4.4vw, 64px); font-weight: 800; letter-spacing: -.05em; line-height: .98; }
 .gf p { margin: 0; font-size: 19px; color: var(--muted); }
@@ -688,7 +688,7 @@ section.hero .pick .missions button:not([data-key="agent"]) { padding: 9px 10px;
   section.hero .chat { display: none; }
   .glance { height: 640vh; }
   .glance-sticky { position: sticky; top: 0; height: 100svh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; align-items: stretch; padding-top: 32px; padding-bottom: 16px; }
-  .glance-feats { height: 132px; }
+  .glance-feats { height: 132px; margin-bottom: 0; }
   .gf h3 { font-size: 34px; }
   .gf p { font-size: 17px; }
   .gs-stage { height: auto; min-height: 0; }
