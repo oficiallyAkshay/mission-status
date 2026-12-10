@@ -700,6 +700,8 @@ section.hero .pick .missions button:not([data-key="agent"]) { padding: 9px 10px;
   .gf p { font-size: 17px; }
   .gs-stage { height: auto; min-height: 0; }
   .gs-inner, .gs-wide .gs-inner, .gs-quiet .gs-inner { width: min(100%, 380px); zoom: 1.08; }
+  .gs-quiet { padding-inline: 0; }
+  .q-msg em { white-space: nowrap; }
 }
 .qa-a a { color: var(--accent-ink); font-weight: 650; }
 /* Footer: the repository's security and build badges under "Open source. MIT." */
