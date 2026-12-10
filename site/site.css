@@ -577,7 +577,7 @@ html.motion .foot:not(.in) .foot-word span { transform: translateY(45%); }
 
 /* Struck figures come first, at the same size as the new ones, in a quiet grey with a clear line. */
 .wl-say .wl-n { gap: .28em; }
-.wl-say .wl-old { font-size: 1em; font-weight: 800; letter-spacing: inherit; color: #A6A1B2; align-self: baseline; margin: 0; text-decoration: line-through; text-decoration-thickness: .06em; text-decoration-color: #8E889C; }
+.wl-say .wl-old { font-size: 1em; font-weight: 800; letter-spacing: inherit; color: #7C7689; align-self: baseline; margin: 0; text-decoration: line-through; text-decoration-thickness: .06em; text-decoration-color: var(--muted); }
 .wl-say { max-width: 26ch; }
 
 /* The wordmark in capitals. */
