@@ -25,6 +25,7 @@ main { padding: calc(var(--space) * 1.5); }
 .ms-chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 var(--space); }
 .ms-timer, .ms-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ms-text-goal { font-weight: 500; }
+a.ms-text { color: var(--accent); }
 /* A status reads by shape as well as colour: open is a ring, done is filled, needs-you is a filled square. */
 .ms-status { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); display: inline-block; flex: none; }
 .ms-status-done { background: var(--green); border-color: var(--green); }

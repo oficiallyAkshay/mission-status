@@ -25,6 +25,50 @@ export function prUrlsIn(text) {
   return [...out]
 }
 
+// The branches a command names as its own input: git push's targets, git checkout -b, git switch -c, git worktree
+// add -b and gh pr create --head (plugins/mission-status/hooks/model.ts, branchesIn). A branch that only a command's
+// output names does not count.
+export function branchesIn(command) {
+  const out = new Set()
+  const ok = b => {
+    const name = String(b ?? '').replace(/^refs\/heads\//, '')
+    if (name !== '' && name !== 'HEAD' && !name.startsWith('-') && /^[\w./-]+$/.test(name)) out.add(name)
+  }
+  for (const part of String(command).split(/&&|\|\||[;|\n]/)) {
+    const words = (part.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(w => w.replace(/^["']|["']$/g, ''))
+    const flag = (args, names) => {
+      for (let k = 0; k < args.length; k++) {
+        const w = args[k] ?? ''
+        if (names.includes(w)) ok(args[k + 1]?.split(':').pop())
+        for (const n of names) if (n.startsWith('--') && w.startsWith(`${n}=`)) ok(w.slice(n.length + 1).split(':').pop())
+      }
+    }
+    const gh = words.indexOf('gh')
+    if (gh >= 0 && words[gh + 1] === 'pr' && words[gh + 2] === 'create') flag(words.slice(gh + 3), ['--head', '-H'])
+    let g = words.indexOf('git')
+    if (g < 0) continue
+    // git's own options before the subcommand: -C and -c take a value.
+    g++
+    while (g < words.length && (words[g] ?? '').startsWith('-')) g += words[g] === '-C' || words[g] === '-c' ? 2 : 1
+    const sub = words[g]
+    const rest = words.slice(g + 1)
+    if (sub === 'checkout' || sub === 'switch') flag(rest, ['-b', '-B', '-c', '-C', '--create', '--force-create'])
+    else if (sub === 'worktree' && rest[0] === 'add') flag(rest, ['-b', '-B'])
+    else if (sub === 'push') {
+      const valued = ['--repo', '-o', '--push-option', '--receive-pack', '--exec']
+      const pos = []
+      for (let k = 0; k < rest.length; k++) {
+        const w = rest[k] ?? ''
+        if (valued.includes(w)) k++
+        else if (!w.startsWith('-')) pos.push(w)
+      }
+      // The first word is the remote; each refspec after it names its target branch.
+      for (const spec of pos.slice(1)) ok(spec.replace(/^\+/, '').split(':').pop())
+    }
+  }
+  return [...out]
+}
+
 // A row for a pull request gh has not read yet.
 export function newPr(ref, at) {
   return {
@@ -35,15 +79,32 @@ export function newPr(ref, at) {
   }
 }
 
-// One event folded into the view: a finished call that makes pull requests adds each one its output names.
-export function foldPrs(view, e) {
-  if (e.kind !== 'tool.post' || e.tool !== 'Bash' || !PR_MAKERS.test(asText(e.input?.command))) return view
-  const refs = prUrlsIn(asText(e.output)).filter(r => !view.prs[r])
-  if (refs.length === 0) return view
-  // Newest first, as the pane draws them; the newest KEEP stay.
-  const prs = { ...Object.fromEntries(refs.reverse().map(r => [r, newPr(r, e.at)])), ...view.prs }
+// Pull requests added to the view, newest first as the pane draws them; the newest KEEP stay.
+export function addPrs(view, refs, at) {
+  const added = refs.filter(r => !view.prs[r])
+  if (added.length === 0) return view
+  const prs = { ...Object.fromEntries([...added].reverse().map(r => [r, newPr(r, at)])), ...view.prs }
   const keep = Object.keys(prs).slice(0, KEEP)
   return { ...view, prs: Object.fromEntries(keep.map(r => [r, prs[r]])), notes: { ...view.notes, prs: null } }
+}
+
+// One event folded into the view: a finished call that makes pull requests adds each one its output names, and the
+// branches a finished shell call names as its own input are kept, so a pull request found on them later counts.
+export function foldPrs(view, e) {
+  if (e.kind !== 'tool.post' || e.tool !== 'Bash') return view
+  const command = asText(e.input?.command)
+  const named = branchesIn(command).filter(b => !(view.prBranches ?? []).includes(b))
+  const v = named.length ? { ...view, prBranches: [...(view.prBranches ?? []), ...named].slice(-KEEP) } : view
+  return PR_MAKERS.test(command) ? addPrs(v, prUrlsIn(asText(e.output)), e.at) : v
+}
+
+// The pull requests found by branch: gh pr list in the session's folder, kept only when the head branch is one the
+// session's inputs named or the folder's current branch (plugins/mission-status/hooks/readers.ts, listMine).
+// run(args) runs gh in that folder. Returns the refs, owner/name#number.
+export async function listPrs(branches, { run }) {
+  if (branches.length === 0) return []
+  const list = JSON.parse(await run(['pr', 'list', '--author', '@me', '--state', 'all', '--limit', String(KEEP), '--json', 'number,url,headRefName']))
+  return (Array.isArray(list) ? list : []).filter(p => branches.includes(p?.headRefName)).flatMap(p => prUrlsIn(p.url))
 }
 
 // The PRs tab's note: none while it has pull requests and GitHub answers.
@@ -160,7 +221,7 @@ export const PRS_COMPONENTS = [
   { id: 'list', component: 'Column', children: { componentId: 'pr', path: '/prs' } },
   { id: 'pr', component: 'Card', children: ['pr-head', 'pr-title', 'pr-summary', 'pr-facts', 'pr-branch', 'pr-checks', 'pr-commits'] },
   { id: 'pr-head', component: 'Row', children: ['pr-ref', 'pr-ci-mark', 'pr-ci', 'pr-ci-time', 'pr-state'] },
-  { id: 'pr-ref', component: 'Text', variant: 'ref', text: { path: 'ref' } },
+  { id: 'pr-ref', component: 'Text', variant: 'ref', text: { path: 'ref' }, href: { path: 'url' } },
   { id: 'pr-ci-mark', component: 'StatusIcon', status: { path: 'ci' } },
   { id: 'pr-ci', component: 'Text', variant: 'caption', text: { path: 'ciLine' } },
   { id: 'pr-ci-time', component: 'Timer', since: { path: 'checks/runningSince' } },

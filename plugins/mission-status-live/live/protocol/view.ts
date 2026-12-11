@@ -173,6 +173,9 @@ export interface ViewModel {
   closed: ClosedOutcome[]
   timeline: TimelineEntry[]
   prs: Record<string, PrRow>
+  // The branches the session's own shell calls named (git push, checkout -b, gh pr create --head): a pull request
+  // gh lists on one of them, or on the folder's current branch, joins prs.
+  prBranches?: string[]
   watches: Record<string, WatchRow>
   runbooks: Record<string, RunbookRow>
   templates: Record<string, Template>

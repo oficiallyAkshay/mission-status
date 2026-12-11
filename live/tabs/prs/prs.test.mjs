@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { EMPTY_NOTE, foldPrs, KEEP, prRowOf, prsNote, READ_MS, readPrs, RETRY_MAX_MS, RETRY_MS, STALE_NOTE } from './prs.mjs'
+import { branchesIn, EMPTY_NOTE, foldPrs, KEEP, listPrs, prRowOf, prsNote, READ_MS, readPrs, RETRY_MAX_MS, RETRY_MS, STALE_NOTE } from './prs.mjs'
 import { emptyView, fold } from '../../service/view.mjs'
 import { openSurface } from '../../page/glue.mjs'
 import { createRuntime, toHtml } from '../../page/render.mjs'
@@ -141,7 +141,46 @@ test('prs: the PRs tab draws a card from the service\'s view', async t => {
   for (let i = 0; i < 100 && !(view = s.sessions.get('p1')?.view)?.prs['o/r#7']?.readAt; i++) await new Promise(r => setTimeout(r, 10))
   for (const withCatalog of [false, true]) {
     const html = draw(view, 'prs', withCatalog)
+    assert.ok(html.includes('<a class="ms-text ms-text-ref" href="https://github.com/o/r/pull/7" target="_blank"'), `${withCatalog ? 'catalog' : 'page'} drawing lacks the number's link`)
     for (const want of ['Add the live view', 'o/r#7', 'CI 1/2', '+12 −3 · 4 files · Review needed', 'live → main', 'gate', 'bbbbbbb second', 'Open']) assert.ok(html.includes(want), `${withCatalog ? 'catalog' : 'page'} drawing lacks ${want}`)
   }
   assert.ok(draw(emptyView('claude', 0), 'prs', false).includes(EMPTY_NOTE))
+})
+
+test('prs: a pull request found on a branch the session pushed joins the tab', async t => {
+  assert.deepEqual(branchesIn('git push -u origin feat/a && git checkout -b b2 ; gh pr create --head c3 --fill'), ['feat/a', 'b2', 'c3'])
+  assert.deepEqual(branchesIn('git log origin/main'), [])
+  assert.deepEqual(branchesIn('git push origin HEAD'), [])
+  const push = { ...made('o/r#1', 'git push -u origin feat/a'), output: { stdout: 'To github.com:o/r.git' } }
+  const v = foldPrs(emptyView('claude', 0), push)
+  assert.deepEqual([v.prBranches, Object.keys(v.prs)], [['feat/a'], []])
+  const list = JSON.stringify([
+    { number: 4, url: 'https://github.com/o/r/pull/4', headRefName: 'feat/a' },
+    { number: 5, url: 'https://github.com/o/r/pull/5', headRefName: 'someone-else' },
+    { number: 6, url: 'https://github.com/o/r/pull/6', headRefName: 'here' },
+  ])
+  const calls = []
+  assert.deepEqual(await listPrs(['feat/a', 'here'], { run: async args => { calls.push(args.join(' ')); return list } }), ['o/r#4', 'o/r#6'])
+  assert.match(calls[0], /^pr list --author @me --state all --limit 30 --json number,url,headRefName$/)
+  assert.deepEqual(await listPrs([], { run: async () => { throw new Error('not called') } }), [])
+  // The service lists in the session's folder, with its current branch, and the list adds the cards gh then reads.
+  const dir = mkdtempSync(join(tmpdir(), 'ms-prs-'))
+  const ghCalls = []
+  const gh = async (args, opts) => { ghCalls.push([args[1], opts?.cwd ?? null]); return args[1] === 'list' ? list : JSON.stringify(GH) }
+  const s = await startService({ dir, ports: [0, 0], gh, branch: async () => 'here', tickMs: 60_000 })
+  t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
+  const hook = { hook_event_name: 'PostToolUse', session_id: 'p2', cwd: dir, tool_name: 'Bash', tool_use_id: 'u1', tool_input: { command: 'git push -u origin feat/a' }, tool_response: { stdout: '' } }
+  await fetch(`http://127.0.0.1:${s.port}/v1/hook/claude`, { method: 'POST', headers: { 'x-ms-token': s.token }, body: JSON.stringify(hook) })
+  for (let i = 0; i < 100 && !s.sessions.get('p2'); i++) await new Promise(r => setTimeout(r, 10))
+  const page = await fetch(`http://127.0.0.1:${s.port}/v1/stream/p2`, { headers: { 'x-ms-token': s.token } })
+  t.after(() => page.body.cancel())
+  s.tick()
+  let view
+  for (let i = 0; i < 200 && !(view = s.sessions.get('p2')?.view)?.prs['o/r#4']?.readAt; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(Object.keys(view.prs).sort(), ['o/r#4', 'o/r#6'])
+  assert.ok(ghCalls.some(([sub, cwd]) => sub === 'list' && cwd === dir))
+  // The list runs at most once a minute.
+  s.tick()
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(ghCalls.filter(([sub]) => sub === 'list').length, 1)
 })
