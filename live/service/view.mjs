@@ -13,7 +13,7 @@ const KEEP_ROWS = 30
 export function emptyView(app, at) {
   return {
     session: { app, title: null, goalLine: null, startedAt: at, turnOpen: false, waitingOn: null, lastEventAt: at, updateLine: null },
-    outcomes: {}, closed: [], timeline: [], prs: {}, watches: {}, runbooks: {}, templates: {},
+    outcomes: {}, closed: [], timeline: [], prs: {}, prBranches: [], watches: {}, runbooks: {}, templates: {},
     notes: { prs: NO_PRS, watches: NO_WATCHES }, jobs: {},
   }
 }

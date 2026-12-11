@@ -15,7 +15,7 @@ import { applyResult, dataUpdates, openSurface } from '../page/glue.mjs'
 import { checkEvent, fromClaude, redact } from './ingest.mjs'
 import { emptyView, fold } from './view.mjs'
 import { ensureDir, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
-import { prsNote, readPrs } from '../tabs/prs/prs.mjs'
+import { addPrs, listPrs, prsNote, READ_MS, readPrs } from '../tabs/prs/prs.mjs'
 import { CHUNK, readWatches } from '../tabs/watches/watches.mjs'
 import { copyVersion, updateLine } from '../port/update.mjs'
 import { runWriter } from '../writer/runner.mjs'
@@ -45,8 +45,10 @@ const BODY_LIMIT = 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/
 
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
-// gh's answer for some arguments: a reader, so it runs with no prompt and a time limit.
-const ghRun = args => new Promise((resolve, reject) => execFile('gh', args, { timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (err, out) => (err ? reject(err) : resolve(out))))
+// gh's answer for some arguments, in a folder when given: a reader, so it runs with no prompt and a time limit.
+const ghRun = (args, { cwd } = {}) => new Promise((resolve, reject) => execFile('gh', args, { cwd, timeout: 20_000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: '1' } }, (err, out) => (err ? reject(err) : resolve(out))))
+// A folder's current git branch, or '' when it has none.
+const branchRun = cwd => new Promise(resolve => execFile('git', ['branch', '--show-current'], { cwd, timeout: 5_000 }, (err, out) => resolve(err ? '' : String(out).trim())))
 
 // The text of a file from a byte offset, at most CHUNK bytes; null when it cannot be read.
 export function readFrom(path, offset) {
@@ -76,7 +78,7 @@ const cookieOf = req => /(?:^|;\s*)ms=([0-9a-f]{64})/.exec(req.headers.cookie ??
 
 // Starts the service. Returns null when another live instance holds the lock. Options are for tests; `writer` is the
 // CLI options of the writer runs (live/writer/runner.mjs), a stub CLI in tests.
-export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, version = VERSION, tickMs = TICK_MS, writer = {} } = {}) {
+export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, branch = branchRun, version = VERSION, tickMs = TICK_MS, writer = {} } = {}) {
   ensureDir(dir)
   const lock = takeLock(dir)
   if (!lock) return null
@@ -92,7 +94,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   function sessionFor(id, app = 'claude', at = now()) {
     let s = sessions.get(id)
     if (!s) {
-      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), reading: false, pending: [], writing: false, held: false, wroteAt: 0, clients: new Set(), keys: new Set(), cookies: new Set() }
+      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), listAt: null, listFailed: false, reading: false, pending: [], writing: false, held: false, wroteAt: 0, clients: new Set(), keys: new Set(), cookies: new Set() }
       sessions.set(id, s)
     }
     return s
@@ -128,7 +130,10 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     s.cwd = e.cwd ?? s.cwd
     s.transcript = e.transcript ?? s.transcript
     publish(e.session, s, before)
-    if (s.clients.size > 0 && Object.keys(s.view.prs).length > Object.keys(before.prs).length) void readGh(e.session, s)
+    if (s.clients.size > 0 && (Object.keys(s.view.prs).length > Object.keys(before.prs).length || s.view.prBranches !== before.prBranches)) {
+      if (s.view.prBranches !== before.prBranches) s.listAt = null
+      void readGh(e.session, s)
+    }
     s.pending = [...s.pending, e].slice(-KEEP_PENDING)
     if (e.kind === 'turn.end' || now() - s.wroteAt >= TIMELINE_EVERY_MS) void writeTimeline(e.session, s)
   }
@@ -170,15 +175,32 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     publish(id, s, before)
   }
 
+  // The pull requests found on the session's branches (the pane's gh pr list --head rule), listed at most once a
+  // minute in the session's folder; a failed list keeps what the view has and marks it stale.
+  async function listGh(id, s) {
+    const at = now()
+    if (!s.cwd || !existsSync(s.cwd) || (s.listAt !== null && at - s.listAt < READ_MS)) return s.listFailed
+    s.listAt = at
+    try {
+      const current = await branch(s.cwd)
+      const branches = [...new Set([...(s.view.prBranches ?? []), ...(current ? [current] : [])])]
+      change(id, s, addPrs(s.view, await listPrs(branches, { run: args => gh(args, { cwd: s.cwd }) }), at))
+      s.listFailed = false
+    } catch (err) { write(`gh pr list: ${err.message}`); s.listFailed = true }
+    return s.listFailed
+  }
+
   // One gh pass for a session's pull requests; a pass already running is not doubled.
   async function readGh(id, s) {
-    if (s.reading || Object.keys(s.view.prs).length === 0) return
+    if (s.reading) return
     s.reading = true
     try {
+      const listFailed = await listGh(id, s)
+      if (Object.keys(s.view.prs).length === 0) return
       const { read, failed } = await readPrs(s.view.prs, { run: gh, now: now(), waits: s.waits })
       const prs = { ...s.view.prs }
       for (const [ref, row] of Object.entries(read)) if (prs[ref]) prs[ref] = row
-      change(id, s, { ...s.view, prs, notes: { ...s.view.notes, prs: prsNote(prs, failed) } })
+      change(id, s, { ...s.view, prs, notes: { ...s.view.notes, prs: prsNote(prs, failed || listFailed) } })
     } catch (err) { write(`gh: ${err.message}`) } finally { s.reading = false }
   }
 

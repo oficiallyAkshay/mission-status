@@ -46,7 +46,10 @@ const container = cls => (p, kit) => n('div', cls, kit.children())
 
 const DEFAULTS = {
   // Basic components, re-exported under the catalog's own id.
-  Text: p => n('span', `ms-text${p.variant ? ` ms-text-${p.variant}` : ''}`, [text(p.text)]),
+  // A Text with an https address in `href` is a link that opens in a new tab: the PR card's number.
+  Text: p => (/^https:\/\//.test(text(p.href))
+    ? n('a', `ms-text${p.variant ? ` ms-text-${p.variant}` : ''}`, [text(p.text)], { href: text(p.href), target: '_blank', rel: 'noopener noreferrer' })
+    : n('span', `ms-text${p.variant ? ` ms-text-${p.variant}` : ''}`, [text(p.text)])),
   Icon: p => n('span', 'ms-icon', [], { 'data-icon': text(p.name), 'aria-hidden': 'true' }),
   Row: container('ms-row'),
   Column: container('ms-column'),

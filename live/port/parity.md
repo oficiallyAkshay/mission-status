@@ -24,10 +24,10 @@ unless the pane's own update call carries it, which the live view reads as a hin
 | PRs | Each check with its state and time | The same list, shown always | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | The newest 10 commits | The same list, shown always | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | A card opens and closes; CI and Commits tabs inside it | Dropped: the page keeps no per-card state; both lists show | WS5 | dropped | |
-| PRs | The number links to the pull request | Dropped: the catalog has no link part (WS3); the address is in the data (`url`) | WS5 | dropped | |
+| PRs | The number links to the pull request | The same: a Text with an https `href` draws as a link that opens in a new tab | WS5 | met | prs: the PRs tab draws a card from the service's view |
 | PRs | Read at most once a minute; merged or closed not read again; a failed read keeps the last | The same, in the service, also while no page is open | WS5 | met | prs: each row is read once a minute and a failed read keeps the last |
 | PRs | The tab and its cards in the page | Drawn from data with the page's drawings and with the catalog's | WS5 | met | prs: the PRs tab draws a card from the service's view |
-| PRs | A pull request found by a branch the session pushed (`gh pr list --head`) | Not built yet: needs the session repository's gh lookup by branch | WS5 | dropped | |
+| PRs | A pull request found by a branch the session pushed (`gh pr list --head`) | The same rule: the branches the session's shell calls name, and the folder's current branch; `gh pr list` runs in the session's folder at most once a minute | WS5 | met | prs: a pull request found on a branch the session pushed joins the tab |
 | PRs | Tab label "PRs 3" | Dropped: the page shell's tab labels are fixed (WS2) | WS5 | dropped | |
 | Watches | A Monitor is a watch (stream) | The same | WS5 | met | watches: a Monitor, a waiting shell and a helper are watches; a plain shell is not |
 | Watches | A background shell is a watch only when it waits (sleep or until loop, `--watch`, `gh run watch`, `tail -f`) | The same rule | WS5 | met | watches: a Monitor, a waiting shell and a helper are watches; a plain shell is not |
