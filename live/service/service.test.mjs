@@ -224,6 +224,61 @@ test('a writer run fires nothing: its hook events are dropped, and the start hoo
   assert.deepEqual(readdirSync(dir), [])
 })
 
+const STUB_CLI = join(ROOT, 'live/service/fixtures/timeline-cli.mjs')
+const until = async (ok, ms = 5000) => { for (const end = Date.now() + ms; !ok() && Date.now() < end;) await new Promise(r => setTimeout(r, 20)); assert.ok(ok(), `not seen in ${ms} ms`) }
+
+// A service whose Timeline writer is the stub CLI; `runs` counts its runs.
+async function writerService(t, stubEnv = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  const runLog = join(dir, 'runs.log')
+  const env = { ...process.env, MS_LIVE_HOME: dir, STUB_RUN_LOG: runLog, ...stubEnv }
+  delete env.MS_LIVE_WRITER
+  const s = await startService({ dir, ports: [0, 0], tickMs: 60_000, writer: { command: [process.execPath, STUB_CLI], env } })
+  t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
+  const runs = () => (existsSync(runLog) ? readFileSync(runLog, 'utf8').split('\n').length - 1 : 0)
+  return { s, runs }
+}
+
+test("the service runs the Timeline writer on a watched session's events and appends its entries, each with a verb, in order", async t => {
+  const { s, runs } = await writerService(t)
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  const { cookie } = await openPage(s, 'sess-1')
+  const page = stream(s, 'sess-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.filter(x => x.createSurface).length === 5)
+  await hook(s, { hook_event_name: 'UserPromptSubmit', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl', prompt: 'Run the tests' })
+  await hook(s, pre('tu-1', { command: 'npm test' }))
+  await hook(s, { ...pre('tu-1', {}), hook_event_name: 'PostToolUse', tool_response: 'ok' })
+  await hook(s, { hook_event_name: 'Stop', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  const timeline = () => s.sessions.get('sess-1').view.timeline
+  await until(() => timeline().some(e => e.verb === 'Wrap up'))
+  assert.deepEqual(timeline().map(e => [e.id.replace(/-\d{10,}$/, ''), e.verb]), [['session.start', 'Monitor'], ['prompt', 'Brief'], ['tool.pre-tu-1', 'Build'], ['tool.post-tu-1', 'Result'], ['turn.end', 'Wrap up']])
+  assert.ok(timeline().every((e, i, all) => i === 0 || all[i - 1].at <= e.at), 'entries keep the order of their events')
+  assert.ok(runs() >= 1)
+  await page.until(m => m.some(x => x.updateDataModel?.path === '/timeline' && x.updateDataModel.value.length === 5))
+  // The entries are kept: a restarted service shows them.
+  await s.stop()
+  const again = await startService({ dir: s.dir, ports: [0, 0], tickMs: 60_000 })
+  t.after(() => again.stop())
+  assert.deepEqual(again.sessions.get('sess-1').view.timeline, timeline())
+})
+
+test("a writer's own run starts no writer and no view: its CLI's hooks post nothing", async t => {
+  const { s, runs } = await writerService(t, { STUB_HOOKS: 'sess-1' })
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  const { cookie } = await openPage(s, 'sess-1')
+  const page = stream(s, 'sess-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.filter(x => x.createSurface).length === 5)
+  await hook(s, { hook_event_name: 'Stop', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  await until(() => s.sessions.get('sess-1').view.timeline.length > 0)
+  await new Promise(r => setTimeout(r, 300))
+  assert.equal(runs(), 1, 'the writer run started another writer')
+  assert.equal(s.sessions.has('writer-own'), false, 'the writer run started a view')
+  assert.equal(existsSync(join(s.dir, 'flags', 'writer-own')), false)
+  assert.equal(readFileSync(join(s.dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8').trim().split('\n').length, 2)
+})
+
 test('the start hook writes the pane flag, starts the service when none answers, and hands it the session start', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   let s = null

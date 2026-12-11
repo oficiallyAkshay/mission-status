@@ -21,6 +21,11 @@ outcome's `columns`) or a composed part (a saved template) as data, and the page
 Every writer runs the app's own CLI with `MS_LIVE_WRITER=1`. Every hook calls `isWriterRun()` from
 `writer/guard.mjs` first and returns at once when it is true, so a writer never starts a view or another writer.
 
+The service runs the Timeline writer for a session with a page open: at each turn end, and at most once in 2 minutes
+while events arrive. It sends the events since the last run, checks the answer and appends the entries with their
+verbs; it keeps them in the session's `timeline.jsonl`, so a restart shows them. One run per session at a time; a
+trigger while one runs waits for the next run. The writer uses the app's own CLI and its sign-in.
+
 The plugin `plugins/mission-status-live/` is the route in Claude Code: its SessionStart command hook starts the service
 and writes a flag that keeps the pane from opening by itself, its other hooks (`start.mjs post`, each with a 2 second
 timeout) post every other event, and its mod opens the session's page in the desktop app's browser pane once per

@@ -4,20 +4,21 @@
 
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { stripTypeScriptTypes } from 'node:module'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { PORT_FIRST, PORT_LAST } from '../protocol/api.ts'
 import { TABS } from '../protocol/view.ts'
-import { dataUpdates, openSurface } from '../page/glue.mjs'
-import { checkEvent, fromClaude } from './ingest.mjs'
+import { applyResult, dataUpdates, openSurface } from '../page/glue.mjs'
+import { checkEvent, fromClaude, redact } from './ingest.mjs'
 import { emptyView, fold } from './view.mjs'
 import { ensureDir, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
 import { prsNote, readPrs } from '../tabs/prs/prs.mjs'
 import { CHUNK, readWatches } from '../tabs/watches/watches.mjs'
 import { copyVersion, updateLine } from '../port/update.mjs'
+import { runWriter } from '../writer/runner.mjs'
 
 export const NAME = 'mission-status-live'
 // The plugin copy's own version; 0.0.0 when it runs from the repository.
@@ -35,6 +36,10 @@ const PAGE_PARTS = {
   page: name => name === 'registry.mjs',
   protocol: name => /^[a-z]+\.ts$/.test(name),
 }
+// The Timeline writer runs at each turn end, and while events arrive at most once in this time (live/protocol/writer.ts).
+export const TIMELINE_EVERY_MS = 120_000
+const TAIL_BYTES = 6000
+const KEEP_PENDING = 200
 const TYPES = { '.mjs': 'text/javascript', '.ts': 'text/javascript', '.css': 'text/css' }
 const BODY_LIMIT = 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/
@@ -54,10 +59,24 @@ export function readFrom(path, offset) {
   } catch { return null } finally { if (fd !== undefined) closeSync(fd) }
 }
 
+// The last bytes of a transcript, redacted; null when it cannot be read.
+function tailOf(path) {
+  if (!path) return null
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    const size = fstatSync(fd).size
+    const buf = Buffer.alloc(Math.min(size, TAIL_BYTES))
+    readSync(fd, buf, 0, buf.length, size - buf.length)
+    return redact(buf.toString('utf8'))
+  } catch { return null } finally { if (fd !== undefined) closeSync(fd) }
+}
+
 const cookieOf = req => /(?:^|;\s*)ms=([0-9a-f]{64})/.exec(req.headers.cookie ?? '')?.[1] ?? null
 
-// Starts the service. Returns null when another live instance holds the lock. Options are for tests.
-export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, version = VERSION, tickMs = TICK_MS } = {}) {
+// Starts the service. Returns null when another live instance holds the lock. Options are for tests; `writer` is the
+// CLI options of the writer runs (live/writer/runner.mjs), a stub CLI in tests.
+export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, version = VERSION, tickMs = TICK_MS, writer = {} } = {}) {
   ensureDir(dir)
   const lock = takeLock(dir)
   if (!lock) return null
@@ -73,7 +92,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   function sessionFor(id, app = 'claude', at = now()) {
     let s = sessions.get(id)
     if (!s) {
-      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), reading: false, clients: new Set(), keys: new Set(), cookies: new Set() }
+      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), reading: false, pending: [], writing: false, held: false, wroteAt: 0, clients: new Set(), keys: new Set(), cookies: new Set() }
       sessions.set(id, s)
     }
     return s
@@ -92,6 +111,11 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       s.cwd = e.cwd ?? s.cwd
       s.transcript = e.transcript ?? s.transcript
     }
+    // The Timeline entries writers gave before the restart.
+    const s = sessions.get(m[2])
+    for (const line of (readText(join(dir, 'sessions', name, 'timeline.jsonl')) ?? '').split('\n')) {
+      try { if (s) s.view = applyResult(s.view, { kind: 'timeline', append: [JSON.parse(line)] }) } catch {}
+    }
   }
 
   function ingest(e) {
@@ -105,6 +129,33 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     s.transcript = e.transcript ?? s.transcript
     publish(e.session, s, before)
     if (s.clients.size > 0 && Object.keys(s.view.prs).length > Object.keys(before.prs).length) void readGh(e.session, s)
+    s.pending = [...s.pending, e].slice(-KEEP_PENDING)
+    if (e.kind === 'turn.end' || now() - s.wroteAt >= TIMELINE_EVERY_MS) void writeTimeline(e.session, s)
+  }
+
+  // One Timeline writer run for a watched session's new events: its answer is checked, then its entries are appended
+  // with their verbs and kept on disk. One run per session at a time; a trigger while one runs is held for the next.
+  // The run's CLI has MS_LIVE_WRITER=1, so its own hooks start no view and no writer (fixed rule 5).
+  async function writeTimeline(id, s) {
+    if (s.clients.size === 0 || s.pending.length === 0) return
+    if (s.writing) { s.held = true; return }
+    s.writing = true
+    s.held = false
+    s.wroteAt = now()
+    const events = s.pending
+    s.pending = []
+    try {
+      const request = { kind: 'timeline', session: id, app: s.app, events, view: s.view, transcriptTail: tailOf(s.transcript) }
+      const r = await runWriter(request, { cli: { cwd: s.cwd && existsSync(s.cwd) ? s.cwd : undefined, ...writer } })
+      if (!r.ok) { write(`timeline writer: ${r.error}`); return }
+      const next = applyResult(s.view, r.result)
+      const added = next.timeline.slice(s.view.timeline.length)
+      if (added.length) appendFileSync(join(dir, 'sessions', `${s.app}-${id}`, 'timeline.jsonl'), added.map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
+      change(id, s, next)
+    } catch (err) { write(`timeline writer: ${err.message}`) } finally {
+      s.writing = false
+      if (s.held) void writeTimeline(id, s)
+    }
   }
 
   function publish(id, s, before) {
