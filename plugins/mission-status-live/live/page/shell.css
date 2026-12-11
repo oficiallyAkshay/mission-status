@@ -12,6 +12,8 @@ main { padding: calc(var(--space) * 1.5); }
 .ms-state-offline::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: var(--space); background: var(--red); border-radius: 2px; }
 .ms-column { display: flex; flex-direction: column; gap: var(--space); }
 .ms-row { display: flex; gap: var(--space); align-items: center; }
+/* A plain Card stacks its parts, one per line; the organisms' cards (section) lay out their own. */
+div.ms-card { display: flex; flex-direction: column; gap: calc(var(--space) / 2); }
 .ms-card { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space) calc(var(--space) * 1.5); }
 .ms-head { display: flex; gap: var(--space); align-items: center; }
 .ms-title { margin: 0; font-size: 14px; font-weight: 500; }
