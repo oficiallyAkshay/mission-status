@@ -49,5 +49,10 @@ checks each row below from a hook payload to the drawn page. The full table of t
 | Timers | A running item ticks from when it went in progress, and a running stage from when the stage number reached it. Both tick in the page. | Met |
 | Item CI, sub-sub-steps, links, ticket, panels | Not drawn in Current. | Dropped: PRs and Watches carry CI (WS5) |
 
+Timing check: `node live/service/latency.mjs` runs a scripted session (a prompt, two tools, a pane update with stages and
+a stage change) through the plugin's real hook command and prints, for each event, the time from the hook's start to
+the first stream message that draws it; it exits 1 when one takes more than 1 s. `--delay-ms 2000` holds each stream
+chunk 2 s on its way to the page, so the check can be seen to fail. `service.test.mjs` runs both.
+
 Tests: `node --test live/page/page.test.mjs live/writer/writer.test.mjs live/catalog/catalog.test.mjs live/service/service.test.mjs live/tabs/tabs.test.mjs live/tabs/prs/prs.test.mjs live/tabs/watches/watches.test.mjs live/port/port.test.mjs live/adapters/adapters.test.mjs` (Node 22.18 or later, which runs the
 protocol's TypeScript files directly).
