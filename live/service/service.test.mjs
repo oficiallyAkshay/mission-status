@@ -292,6 +292,16 @@ test('the start hook writes the pane flag, starts the service when none answers,
   assert.match(readFileSync(join(dir, 'sessions', 'claude-sess-5', 'events.jsonl'), 'utf8'), /"kind":"session.start"/)
 })
 
+test('a start hook whose service does not answer leaves no pane flag, so the pane still opens by itself', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const input = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'sess-6', cwd: '/w', transcript_path: '/t/sess-6.jsonl' })
+  mkdirSync(join(dir, 'flags'), { recursive: true })
+  writeFileSync(join(dir, 'flags', 'sess-6'), '1')
+  assert.equal(await startHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => {} }), 'no service')
+  assert.equal(existsSync(join(dir, 'flags', 'sess-6')), false, 'the pane would skip its open with no live view to show the session')
+})
+
 test('session logs, service logs and flags are kept 7 days after their last change', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   try {
