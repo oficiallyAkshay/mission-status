@@ -4,7 +4,7 @@ Each row is one thing the pane (`plugins/mission-status/`) shows, and what the l
 workstream that meets the row (WS4: the Current, Timeline and Runbook tabs; WS5: the rest). Status: `met` (the live
 view shows it; the test named proves it), `dropped` (the live view leaves it out, for the reason given) or
 `does not apply` (the live view has no such step). `node --test live/port/port.test.mjs` checks that every WS5 row
-has a status and that each `met` row names a test that exists.
+has a status, that each `met` row names a test that exists, and that no row is dropped as not built yet.
 
 Fixed rule 3 of the plan: the main agent sends nothing to the view, so a field only the agent could give is dropped
 unless the pane's own update call carries it, which the live view reads as a hint while the pane is installed.
