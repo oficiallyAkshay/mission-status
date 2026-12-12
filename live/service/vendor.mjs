@@ -12,7 +12,7 @@ export const TARGET = join(ROOT, 'plugins/mission-status-live/live')
 // Each folder and the files of it the service needs; test files stay out.
 export const PARTS = {
   protocol: name => name.endsWith('.ts'),
-  service: name => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && name !== 'vendor.mjs',
+  service: name => name.endsWith('.mjs') && !name.endsWith('.test.mjs') && !['vendor.mjs', 'latency.mjs'].includes(name),
   catalog: name => /^[a-z]+\.(mjs|css)$/.test(name) && !['gallery.mjs', 'fixtures.mjs'].includes(name),
   page: name => ['glue.mjs', 'render.mjs', 'registry.mjs', 'shell.html', 'shell.css', 'shell.mjs'].includes(name),
   writer: name => ['guard.mjs', 'runner.mjs', 'prompts.mjs', 'validate.mjs'].includes(name),
