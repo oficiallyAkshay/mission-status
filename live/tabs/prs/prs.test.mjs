@@ -2,7 +2,7 @@
 // usage: node --test live/tabs/prs/prs.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { branchesIn, EMPTY_NOTE, foldPrs, KEEP, listPrs, prRowOf, prsNote, READ_MS, readPrs, RETRY_MAX_MS, RETRY_MS, STALE_NOTE } from './prs.mjs'
@@ -145,6 +145,19 @@ test('prs: the PRs tab draws a card from the service\'s view', async t => {
     for (const want of ['Add the live view', 'o/r#7', 'CI 1/2', '+12 −3 · 4 files · Review needed', 'live → main', 'gate', 'bbbbbbb second', 'Open']) assert.ok(html.includes(want), `${withCatalog ? 'catalog' : 'page'} drawing lacks ${want}`)
   }
   assert.ok(draw(emptyView('claude', 0), 'prs', false).includes(EMPTY_NOTE))
+})
+
+test('prs: a card stacks its parts, and a pull request with no running check shows no timer', () => {
+  // The title, summary, facts and branch are Text parts of a plain Card: each on its own line, not run together.
+  const css = readFileSync(new URL('../../page/shell.css', import.meta.url), 'utf8')
+  assert.match(css, /div\.ms-card\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column/)
+  const merged = { ...GH, state: 'MERGED', mergedAt: '2026-12-01T11:00:00Z', statusCheckRollup: [{ name: 'gate', conclusion: 'SUCCESS', startedAt: '2026-12-01T10:00:00Z', completedAt: '2026-12-01T10:02:10Z' }] }
+  const view = { ...emptyView('claude', 0), prs: { 'o/r#7': prRowOf('o/r#7', merged, 1000) } }
+  for (const withCatalog of [false, true]) {
+    const html = draw(view, 'prs', withCatalog)
+    assert.ok(html.includes('Add the live view'))
+    assert.doesNotMatch(html, /not started|ms-timer/, `${withCatalog ? 'catalog' : 'page'} drawing shows a timer`)
+  }
 })
 
 test('prs: a pull request found on a branch the session pushed joins the tab', async t => {
