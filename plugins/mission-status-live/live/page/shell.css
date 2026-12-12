@@ -21,12 +21,15 @@ div.ms-card { display: flex; flex-direction: column; gap: calc(var(--space) / 2)
 .ms-items, .ms-list { list-style: none; margin: 6px 0 0; padding: 0; }
 .ms-item { display: flex; gap: var(--space); align-items: baseline; flex-wrap: wrap; }
 .ms-items .ms-items { padding-left: 18px; flex-basis: 100%; }
+/* A long label wraps inside its row, so the status mark stays beside its first line (10px mark, 2px border each side). */
+.ms-item > .ms-label { min-width: 0; max-width: calc(100% - 14px - var(--space)); overflow-wrap: anywhere; }
 .ms-table, .ms-grid { border-collapse: collapse; margin-top: 6px; }
 .ms-table th, .ms-table td, .ms-grid th, .ms-grid td { border-bottom: 1px solid var(--line); padding: 3px 10px 3px 0; text-align: left; font-weight: 400; }
 .ms-table th, .ms-grid th { color: var(--muted); }
 .ms-chip { border: 1px solid var(--line); border-radius: 10px; padding: 0 var(--space); }
 .ms-timer, .ms-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ms-text-goal { font-weight: 500; }
+a.ms-text { color: var(--accent); }
 /* A status reads by shape as well as colour: open is a ring, done is filled, needs-you is a filled square. */
 .ms-status { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); display: inline-block; flex: none; }
 .ms-status-done { background: var(--green); border-color: var(--green); }

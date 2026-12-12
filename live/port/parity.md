@@ -24,10 +24,10 @@ unless the pane's own update call carries it, which the live view reads as a hin
 | PRs | Each check with its state and time | The same list, shown always | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | The newest 10 commits | The same list, shown always | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | A card opens and closes; CI and Commits tabs inside it | Dropped: the page keeps no per-card state; both lists show | WS5 | dropped | |
-| PRs | The number links to the pull request | Dropped: the catalog has no link part (WS3); the address is in the data (`url`) | WS5 | dropped | |
+| PRs | The number links to the pull request | The same: a Text with an https `href` draws as a link that opens in a new tab | WS5 | met | prs: the PRs tab draws a card from the service's view |
 | PRs | Read at most once a minute; merged or closed not read again; a failed read keeps the last | The same, in the service, also while no page is open | WS5 | met | prs: each row is read once a minute and a failed read keeps the last |
 | PRs | The tab and its cards in the page | Drawn from data with the page's drawings and with the catalog's | WS5 | met | prs: the PRs tab draws a card from the service's view |
-| PRs | A pull request found by a branch the session pushed (`gh pr list --head`) | Not built yet: needs the session repository's gh lookup by branch | WS5 | dropped | |
+| PRs | A pull request found by a branch the session pushed (`gh pr list --head`) | The same rule: the branches the session's shell calls name, and the folder's current branch; `gh pr list` runs in the session's folder at most once a minute | WS5 | met | prs: a pull request found on a branch the session pushed joins the tab |
 | PRs | Tab label "PRs 3" | Dropped: the page shell's tab labels are fixed (WS2) | WS5 | dropped | |
 | Watches | A Monitor is a watch (stream) | The same | WS5 | met | watches: a Monitor, a waiting shell and a helper are watches; a plain shell is not |
 | Watches | A background shell is a watch only when it waits (sleep or until loop, `--watch`, `gh run watch`, `tail -f`) | The same rule | WS5 | met | watches: a Monitor, a waiting shell and a helper are watches; a plain shell is not |
@@ -55,3 +55,20 @@ unless the pane's own update call carries it, which the live view reads as a hin
 | Progress | The Needs you line | A needs-you state on the stage card and its item, not a separate line | WS4 | met | tabs: Current carries the pane Progress rows: goal, stages, items, gates and timers |
 | Runbook | One tab per runbook or skill the session follows | The Runbook tab draws the runbooks the pane update sends, with their steps and waits | WS4 | met | tabs: Runbook draws the runbooks the pane update sends, with their steps and waits; a remove takes one away |
 | Progress | Item CI, sub-sub-steps, links, ticket, panels | Dropped from Current: the PRs and Watches tabs carry CI | WS4 | dropped | |
+
+## Checked in a browser on real sessions
+
+The live service from this checkout, fed the hook payloads of three real recorded sessions (their tool calls, tool
+results, subagent starts and stops and turn ends, in order), and each session's page opened in headless Chromium at
+520 pixels in light and 360 pixels in dark. Every tab drew with no page error:
+
+| Tab | What the page showed |
+|---|---|
+| Current | The goal line, the tool-calls card with each call's mark, and, after one pane update call, a card per open stage with its gate count, rows, sub-steps and timers |
+| Timeline | Three entries (Brief, Review, Result) from the Timeline writer, 12 seconds after a turn end with the page open |
+| PRs | The open pull request on the session folder's branch, found with `gh pr list --head`: number as a link, CI line, state chip, checks and commits |
+| Watches | A Monitor with its last hit; four background helpers while they ran, gone once their task notifications ended them |
+| Runbook | The runbook from the pane update call, with its steps and the wait |
+
+One fault was found and fixed: a row whose label wraps put its status mark alone on a line above the text (Current's
+rows, the PRs tab's checks and commits). A row's label now wraps inside the row, beside its mark.
