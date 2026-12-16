@@ -23,9 +23,9 @@ export const ATOM_ENTRIES = [
     draw: p => statusIcon(p.status),
   },
   {
-    name: 'Timer', purpose: 'Time since a start, ticking in the page; with an end time it shows the fixed length.',
+    name: 'Timer', purpose: 'Time since a start, ticking in the page; with an end time it shows the fixed length; with no start, nothing.',
     schema: schema({ since: z.nullable(z.number()), until: z.nullable(z.number()) }),
-    draw: p => timer(p.since, p.until) ?? n('span', 'ms-timer', ['not started']),
+    draw: p => timer(p.since, p.until),
   },
   {
     name: 'Count', purpose: 'A count, "n of m" when a total is known: pick it for progress through a known list.',
