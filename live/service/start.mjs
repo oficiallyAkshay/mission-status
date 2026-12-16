@@ -1,11 +1,11 @@
-// The plugin's SessionStart command hook (fixed rule 7): it marks the session as live for the pane, starts the
-// service when none of ours answers, and hands it the session's start. It prints nothing (a SessionStart hook's
+// The plugin's SessionStart command hook (fixed rule 7): it starts the service when none of ours answers, marks the
+// session as live for the pane once it answers, and hands it the session's start. It prints nothing (a SessionStart hook's
 // output reaches the agent), never fails the session, and returns at once in a writer's own run (fixed rule 5).
 // With `post`, it is the hook of every other event (postHook).
 // usage: node live/service/start.mjs [post] < hook JSON
 
 import { spawn } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isWriterRun } from '../writer/guard.mjs'
@@ -64,9 +64,10 @@ export async function startHook(input, { env = process.env, spawnServer = defaul
   const dir = stateDir(env)
   ensureDir(dir)
   const session = typeof hook?.session_id === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(hook.session_id) ? hook.session_id : null
-  // The pane's auto-open guard reads this flag (plugins/mission-status/hooks/surface.ts).
-  if (session) writeFileSync(join(dir, 'flags', session), String(Date.now()), { mode: 0o600 })
   const port = await ensureService(dir, env, spawnServer, version)
+  // The pane's auto-open guard reads this flag (plugins/mission-status/hooks/surface.ts): it is set only while our
+  // service answers, so a service that did not start leaves the pane to open by itself.
+  if (session) port ? writeFileSync(join(dir, 'flags', session), String(Date.now()), { mode: 0o600 }) : rmSync(join(dir, 'flags', session), { force: true })
   if (!port || !hook) return port ? 'started' : 'no service'
   const token = readText(join(dir, 'token'))
   await fetch(`http://127.0.0.1:${port}/v1/hook/claude`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ms-token': token ?? '' }, body: input, signal: AbortSignal.timeout(1000) }).catch(() => undefined)

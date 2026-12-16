@@ -13,6 +13,7 @@ import { cut, fromClaude, INPUT_LIMIT, redact } from './ingest.mjs'
 import { startService } from './server.mjs'
 import { postHook, startHook } from './start.mjs'
 import { KEEP_MS, prune } from './state.mjs'
+import { failures, LIMIT_MS, measure, STEPS } from './latency.mjs'
 import { PARTS, TARGET } from './vendor.mjs'
 
 const ROOT = new URL('../../', import.meta.url).pathname
@@ -291,6 +292,16 @@ test('the start hook writes the pane flag, starts the service when none answers,
   assert.match(readFileSync(join(dir, 'sessions', 'claude-sess-5', 'events.jsonl'), 'utf8'), /"kind":"session.start"/)
 })
 
+test('a start hook whose service does not answer leaves no pane flag, so the pane still opens by itself', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const input = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'sess-6', cwd: '/w', transcript_path: '/t/sess-6.jsonl' })
+  mkdirSync(join(dir, 'flags'), { recursive: true })
+  writeFileSync(join(dir, 'flags', 'sess-6'), '1')
+  assert.equal(await startHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => {} }), 'no service')
+  assert.equal(existsSync(join(dir, 'flags', 'sess-6')), false, 'the pane would skip its open with no live view to show the session')
+})
+
 test('session logs, service logs and flags are kept 7 days after their last change', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   try {
@@ -374,4 +385,13 @@ test('the live plugin carries a current copy of the service, the protocol and th
     assert.deepEqual(readdirSync(join(TARGET, part)).sort(), want, part)
     for (const name of want) assert.equal(readFileSync(join(TARGET, part, name), 'utf8'), readFileSync(join(ROOT, 'live', part, name), 'utf8'), `${part}/${name}`)
   }
+})
+
+test("the timing check: each event of a session, posted by the plugin's real hook command, is drawn on the page within 1 s; a 2 s delay fails it", async () => {
+  const rows = await measure()
+  assert.equal(rows.length, STEPS.length)
+  assert.deepEqual(failures(rows), [], JSON.stringify(rows))
+  const slow = await measure({ delayMs: 2000, steps: STEPS.slice(0, 2) })
+  assert.equal(failures(slow).length, 2, JSON.stringify(slow))
+  for (const r of slow) assert.ok(r.ms === null || r.ms > LIMIT_MS, JSON.stringify(r))
 })

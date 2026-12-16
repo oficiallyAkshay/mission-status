@@ -70,8 +70,8 @@ test('update: a newer copy restarts an idle service, or the line says it waits',
   assert.equal(sig.version, '0.2.0')
 })
 
-// The parity table: every WS5 row has a status, and each met row names a test that exists.
-test('parity: every WS5 row has a status, and each met row names a test that exists', () => {
+// The parity table: every WS5 row has a status, each met row names a test that exists, and none is 'not built yet'.
+test('parity: every WS5 row has a status, each met row names a test that exists, and no row waits on a build', () => {
   const rows = readFileSync(join(HERE, 'parity.md'), 'utf8').split('\n').filter(l => /^\| (?!Area|---)/.test(l))
     .map(l => l.split('|').slice(1, -1).map(c => c.trim()))
     .map(([area, pane, live, owner, status, testName]) => ({ area, pane, live, owner, status, testName }))
@@ -83,6 +83,7 @@ test('parity: every WS5 row has a status, and each met row names a test that exi
     if (r.status === 'met') assert.ok(tests.includes(`'${r.testName.replaceAll("'", "\\'")}'`), `${r.area}: ${r.pane} names a missing test: ${r.testName}`)
     else assert.ok(r.live.length > 20, `${r.area}: ${r.pane} gives no reason`)
   }
+  for (const r of rows.filter(r => r.status)) assert.doesNotMatch(r.live, /not built yet/i, `${r.area}: ${r.pane} is not built yet: build it, or drop it for a reason`)
   for (const area of ['PRs', 'Watches', 'Update line', 'Onboarding']) assert.ok(mine.some(r => r.area === area), `no ${area} rows`)
   assert.ok(rows.some(r => r.owner === 'WS4' && r.area === 'Progress'), 'the Progress rows are handed to WS4')
   assert.ok(readdirSync(HERE).includes('update.mjs'))
