@@ -64,6 +64,8 @@ Install it from a Claude Code session in the Claude desktop app:
 
 The goal row needs no start: the session keeps it current, and it hides when there are no goals. You start the pane: type `/mission-status`, or a message that says "start mission status" on a line of its own, at any time in a session. It then opens the pane with the current task list. Until you start it, the plugin shows no pane; it adds only the goal row's tool and one short rule to the session.
 
+Mission Reports gives the same progress as lines in the chat. Say "start mission reports" (or run `/mission-status:mission-reports`): every 2 minutes, and at once when a goal is met or starts, the session sends one line per open goal, such as `Docs Updated: 1 of 2 left · ETA 11:40 AM`, and one line with the count of helpers that run. It reads each number again from its source and writes `unread` for a source it cannot read. The goal row shows the same goals. Say "stop mission reports" to end the reports and hide the goal row.
+
 ## How it compares
 
 | | [oficiallyAkshay/mission-status](https://github.com/oficiallyAkshay/mission-status) | [zycck/claude-mods](https://github.com/zycck/claude-mods) |
