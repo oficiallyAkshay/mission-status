@@ -41,17 +41,8 @@ export interface Template {
   level: 'molecule' | 'organism'
   rootId: string
   components: unknown[] // A2UI component objects; ids are local to the template
-  madeBy: 'decider' | 'model' | 'person'
+  madeBy: 'model' | 'person'
   madeAt: number
-  // How many times it has been used; the writer prompt lists the most used first.
+  // How many times it has been used.
   uses: number
-}
-
-// The service owns the template store (WS1 stores, WS2 decides what to save). One JSON file per template under the
-// service's state folder, 0700.
-export interface TemplateStore {
-  list(): Promise<Template[]>
-  get(name: string): Promise<Template | null>
-  // Refused when any component is not in the catalog or fails its schema.
-  save(t: Template): Promise<{ ok: true } | { ok: false; error: string }>
 }

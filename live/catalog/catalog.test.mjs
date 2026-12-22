@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ATOMS, BASIC, MOLECULES, ORGANISMS } from '../protocol/catalog.ts'
 import { createRegistry } from '../page/registry.mjs'
-import { checkTemplate } from '../writer/validate.mjs'
 import { BASIC_ENTRIES, COMPONENTS, componentCheck, registerCatalog } from './index.mjs'
 import { fixtures } from './fixtures.mjs'
 import { drawFixture, galleryHtml } from './gallery.mjs'
@@ -44,16 +43,13 @@ test('every fixture component passes its schema', () => {
   }
 })
 
-test('a schema refuses a wrong prop and the writer check refuses a template that holds it', () => {
+test('a schema refuses a wrong prop', () => {
   assert.match(componentCheck({ id: 'a', component: 'StatusIcon', status: 'green' }), /status must be one of/)
   assert.match(componentCheck({ id: 'a', component: 'Count', n: '3' }), /n must be a number/)
   assert.match(componentCheck({ id: 'a', component: 'Chip', text: 'x', colour: 'red' }), /unknown prop colour/)
   assert.match(componentCheck({ id: 'a', component: 'Checklist', rows: [{ label: 'x', status: 'done', extra: 1 }] }), /unknown field extra/)
   assert.match(componentCheck({ id: 'a', component: 'Banner' }), /not in the catalog/)
   assert.equal(componentCheck({ id: 'a', component: 'LiveTable', rows: { path: 'rows' }, columns: { path: 'columns' } }), null, 'a binding passes')
-  const template = s => ({ name: 'ci-row', level: 'molecule', rootId: 'r', madeBy: 'model', madeAt: 1, uses: 0, components: [{ id: 'r', component: 'StatusIcon', status: s }] })
-  assert.doesNotThrow(() => checkTemplate(template('done'), componentCheck))
-  assert.throws(() => checkTemplate(template('green'), componentCheck), /template: r: status must be one of/)
 })
 
 test('the gallery draws all 20 components from their fixtures in light and in dark', () => {

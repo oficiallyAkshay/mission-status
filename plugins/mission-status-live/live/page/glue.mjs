@@ -1,7 +1,7 @@
 // Runtime glue between the view model (live/protocol/view.ts) and the page: the fixed component list of each tab's
 // surface, the A2UI messages that set a surface up and feed it data, and how a checked writer result changes the
-// view. The component lists never name an outcome, a column or a template: those come in as data, so a writer's
-// new card, new column or new composed part draws with no new HTML and no new components. It runs in the service
+// view. The component lists never name an outcome or a column: those come in as data, so a writer's new card or new
+// column draws with no new HTML and no new components. It runs in the service
 // (Node), so it reads the protocol directly.
 
 import { A2UI_VERSION, CATALOG_ID } from '../protocol/view.ts'
@@ -46,7 +46,7 @@ export function dataUpdates(session, tab, before, after) {
     .map(k => ({ version, updateDataModel: { surfaceId: id, path: `/${k}`, value: after[k] } }))
 }
 
-// A checked writer result applied to the view; returns a new view. A compose result adds its template.
+// A checked writer result applied to the view; returns a new view.
 export function applyResult(view, result) {
   const next = { ...view }
   if (result.kind === 'current') {
@@ -63,11 +63,6 @@ export function applyResult(view, result) {
     return closeFinished(next, closedAt)
   } else if (result.kind === 'timeline') {
     next.timeline = appendEntries(view.timeline, result.append)
-  } else if (result.kind === 'compose') {
-    next.templates = { ...view.templates, [result.template.name]: result.template }
-  } else if (result.kind === 'summary') {
-    const pr = view.prs[result.ref]
-    if (pr) next.prs = { ...view.prs, [result.ref]: { ...pr, summary: result.text } }
   }
   return next
 }

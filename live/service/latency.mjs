@@ -109,7 +109,7 @@ function openStream(port, cookie) {
 // Returns one row per step: { name, ms } (ms null when the page never drew it within 3 × the limit).
 export async function measure({ delayMs = 0, limitMs = LIMIT_MS, steps = STEPS } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ms-latency-'))
-  // The Timeline writer's CLI is a stand-in that answers nothing, so no model runs.
+  // The writers' CLI is a stand-in that answers nothing, so no model runs.
   const service = await startService({ dir, ports: [0, 0], writer: { command: [process.execPath, '-e', ''] } })
   const env = { ...process.env, MS_LIVE_HOME: dir, MS_LIVE_WRITER: '' }
   const proxy = delayMs > 0 ? await slowProxy(service.port, delayMs) : null

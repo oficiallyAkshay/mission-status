@@ -18,7 +18,7 @@ import { ensureDir, loadToken, prune, readText, stateDir, takeLock } from './sta
 import { addPrs, listPrs, prsNote, READ_MS, readPrs } from '../tabs/prs/prs.mjs'
 import { CHUNK, readWatches } from '../tabs/watches/watches.mjs'
 import { copyVersion, updateLine } from '../port/update.mjs'
-import { runWriter } from '../writer/runner.mjs'
+import { CLI, runWriter } from '../writer/runner.mjs'
 
 export const NAME = 'mission-status-live'
 // The plugin copy's own version; 0.0.0 when it runs from the repository.
@@ -36,8 +36,10 @@ const PAGE_PARTS = {
   page: name => name === 'registry.mjs',
   protocol: name => /^[a-z]+\.ts$/.test(name),
 }
-// The Timeline writer runs at each turn end, and while events arrive at most once in this time (live/protocol/writer.ts).
-export const TIMELINE_EVERY_MS = 120_000
+// The writers the service runs (live/protocol/writer.ts): each at every turn end, and at most once in this time while
+// events arrive (Timeline) or while a turn is open (Current).
+export const WRITERS = ['timeline', 'current']
+export const WRITE_EVERY_MS = 120_000
 const TAIL_BYTES = 6000
 const KEEP_PENDING = 200
 const TYPES = { '.mjs': 'text/javascript', '.ts': 'text/javascript', '.css': 'text/css' }
@@ -94,7 +96,8 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   function sessionFor(id, app = 'claude', at = now()) {
     let s = sessions.get(id)
     if (!s) {
-      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), listAt: null, listFailed: false, reading: false, pending: [], writing: false, held: false, wroteAt: 0, clients: new Set(), keys: new Set(), cookies: new Set() }
+      const writers = Object.fromEntries(WRITERS.map(kind => [kind, { pending: [], writing: false, held: false, wroteAt: 0 }]))
+      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), listAt: null, listFailed: false, reading: false, writers, clients: new Set(), keys: new Set(), cookies: new Set() }
       sessions.set(id, s)
     }
     return s
@@ -134,32 +137,38 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       if (s.view.prBranches !== before.prBranches) s.listAt = null
       void readGh(e.session, s)
     }
-    s.pending = [...s.pending, e].slice(-KEEP_PENDING)
-    if (e.kind === 'turn.end' || now() - s.wroteAt >= TIMELINE_EVERY_MS) void writeTimeline(e.session, s)
+    for (const kind of WRITERS) {
+      const w = s.writers[kind]
+      w.pending = [...w.pending, e].slice(-KEEP_PENDING)
+      const due = now() - w.wroteAt >= WRITE_EVERY_MS && (kind === 'timeline' || s.view.session.turnOpen)
+      if (e.kind === 'turn.end' || due) void runKind(kind, e.session, s)
+    }
   }
 
-  // One Timeline writer run for a watched session's new events: its answer is checked, then its entries are appended
-  // with their verbs and kept on disk. One run per session at a time; a trigger while one runs is held for the next.
-  // The run's CLI has MS_LIVE_WRITER=1, so its own hooks start no view and no writer (fixed rule 5).
-  async function writeTimeline(id, s) {
-    if (s.clients.size === 0 || s.pending.length === 0) return
-    if (s.writing) { s.held = true; return }
-    s.writing = true
-    s.held = false
-    s.wroteAt = now()
-    const events = s.pending
-    s.pending = []
+  // One writer run of a kind for a watched session's new events: its answer is checked, then applied to the view
+  // (Timeline's entries are also kept on disk). One run of each kind per session at a time; a trigger while one runs
+  // is held for the next. An app with no writer command runs none. The run's CLI has MS_LIVE_WRITER=1, so its own
+  // hooks start no view and no writer (fixed rule 5).
+  async function runKind(kind, id, s) {
+    const w = s.writers[kind]
+    if (s.clients.size === 0 || w.pending.length === 0 || !(writer.command ?? CLI[s.app])) return
+    if (w.writing) { w.held = true; return }
+    w.writing = true
+    w.held = false
+    w.wroteAt = now()
+    const events = w.pending
+    w.pending = []
     try {
-      const request = { kind: 'timeline', session: id, app: s.app, events, view: s.view, transcriptTail: tailOf(s.transcript) }
+      const request = { kind, session: id, app: s.app, events, view: s.view, transcriptTail: tailOf(s.transcript) }
       const r = await runWriter(request, { cli: { cwd: s.cwd && existsSync(s.cwd) ? s.cwd : undefined, ...writer } })
-      if (!r.ok) { write(`timeline writer: ${r.error}`); return }
+      if (!r.ok) { write(`${kind} writer: ${r.error}`); return }
       const next = applyResult(s.view, r.result)
-      const added = next.timeline.slice(s.view.timeline.length)
+      const added = kind === 'timeline' ? next.timeline.slice(s.view.timeline.length) : []
       if (added.length) appendFileSync(join(dir, 'sessions', `${s.app}-${id}`, 'timeline.jsonl'), added.map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
       change(id, s, next)
-    } catch (err) { write(`timeline writer: ${err.message}`) } finally {
-      s.writing = false
-      if (s.held) void writeTimeline(id, s)
+    } catch (err) { write(`${kind} writer: ${err.message}`) } finally {
+      w.writing = false
+      if (w.held) void runKind(kind, id, s)
     }
   }
 
@@ -298,9 +307,9 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     m = /^\/v1\/hook\/([a-z]+)$/.exec(path)
     if (req.method === 'POST' && m) {
       const body = await readBody(req).catch(() => null)
-      // Answer at once; a hook never waits on the work below. A writer's own run is dropped (fixed rule 5).
+      // Answer at once; a hook never waits on the work below.
       reply(res, 200, {})
-      if (body === null || req.headers['x-ms-writer'] === '1' || m[1] !== 'claude') return
+      if (body === null || m[1] !== 'claude') return
       let hook
       try { hook = JSON.parse(body) } catch { return write('hook: not JSON') }
       const e = fromClaude(hook, now())
@@ -310,7 +319,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
     if (req.method === 'POST' && path === '/v1/event') {
       const body = await readBody(req).catch(() => null)
       reply(res, 200, {})
-      if (body === null || req.headers['x-ms-writer'] === '1') return
+      if (body === null) return
       let raw
       try { raw = JSON.parse(body) } catch { return write('event: not JSON') }
       const e = checkEvent(raw, now())

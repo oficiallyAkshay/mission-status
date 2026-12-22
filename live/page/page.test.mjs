@@ -1,16 +1,12 @@
-// The page draws what a writer adds (a card, a column, a composed part) from data alone: no new HTML and no new
-// components. usage: node --test live/page/page.test.mjs
+// The page draws what a writer adds (a card, a column) from data alone: no new HTML and no new components. usage: node --test live/page/page.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { ATOMS, BASIC, MOLECULES, ORGANISMS } from '../protocol/catalog.ts'
 import { TABS } from '../protocol/view.ts'
 import { applyResult, dataUpdates, openSurface, surfaceId, TAB_COMPONENTS } from './glue.mjs'
 import { createRegistry } from './registry.mjs'
 import { createRuntime, toHtml } from './render.mjs'
-import { createTemplateStore } from './templates.mjs'
 import { runWriter } from '../writer/runner.mjs'
 
 const SHELL = new URL('./shell.html', import.meta.url)
@@ -29,8 +25,8 @@ const view = () => ({
 })
 
 // A writer run whose CLI answers with `result`, checked the same way as a real run.
-const write = async (v, result, opts = {}) => {
-  const r = await runWriter({ kind: result.kind, session: 's1', app: 'claude', events: [], view: v, transcriptTail: null }, { run: async () => ({ ok: true, text: JSON.stringify(result) }), ...opts })
+const write = async (v, result) => {
+  const r = await runWriter({ kind: result.kind, session: 's1', app: 'claude', events: [], view: v, transcriptTail: null }, { run: async () => ({ ok: true, text: JSON.stringify(result) }) })
   assert.equal(r.ok, true, r.error)
   return r.result
 }
@@ -84,35 +80,6 @@ test('a writer adds a new column and the page draws its header and cells', async
   assert.match(html, /<td data-col="p95">3m<\/td>/)
 })
 
-test('a writer composes a new molecule and the page draws an outcome with it', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'ms-page-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const store = createTemplateStore(join(dir, 'templates'))
-  const v0 = view()
-  const p = page(v0)
-
-  const template = {
-    name: 'reviewer-chips', level: 'molecule', rootId: 'root', madeBy: 'model', madeAt: 4, uses: 0,
-    components: [
-      { id: 'root', component: 'Row', children: ['count', 'chips'] },
-      { id: 'count', component: 'Count', n: { path: 'rows/0/n' }, m: { path: 'rows/0/m' } },
-      { id: 'chips', component: 'Row', children: { componentId: 'chip', path: 'rows' } },
-      { id: 'chip', component: 'Chip', text: { path: 'label' } },
-    ],
-  }
-  const composed = await write(v0, { kind: 'compose', template }, { store })
-  const v1 = update(p, v0, composed)
-  assert.equal((await store.get('reviewer-chips')).name, 'reviewer-chips')
-
-  const reviews = { id: 'reviews', title: 'Two reviewers passed the diff', status: 'running', shape: { template: 'reviewer-chips' }, rows: [{ id: 'r1', label: 'security', status: 'done', since: null, note: null, n: 1, m: 2 }, { id: 'r2', label: 'tests', status: 'open', since: null, note: null }], source: null, gate: null, openedAt: 5, updatedAt: 5 }
-  update(p, v1, await write(v1, { kind: 'current', outcomes: [reviews], closed: [] }))
-
-  const html = p.html()
-  assert.match(html, /Two reviewers passed the diff/)
-  assert.match(html, /<span class="ms-count" data-id="count" data-c="Count">1 of 2<\/span>/)
-  assert.match(html, /<span class="ms-chip" data-id="chip" data-c="Chip">security<\/span><span class="ms-chip" data-id="chip" data-c="Chip">tests<\/span>/)
-})
-
 test('a closed outcome leaves the page', async () => {
   const v = view()
   const p = page(v)
@@ -147,19 +114,6 @@ test('the runbook tab draws its steps from data', () => {
   const html = toHtml(runtime.draw('s1:runbook'))
   assert.match(html, /Build<\/h3>/)
   assert.match(html, /Orient.*Read.*two files/)
-})
-
-test('the template store keeps its folder private and lists the most used first', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'ms-store-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const store = createTemplateStore(join(dir, 'templates'))
-  const base = { level: 'molecule', rootId: 'root', madeBy: 'person', madeAt: 1, components: [{ id: 'root', component: 'Text', text: { path: 'title' } }] }
-  assert.deepEqual(await store.save({ ...base, name: 'rare', uses: 1 }), { ok: true })
-  assert.deepEqual(await store.save({ ...base, name: 'common', uses: 9 }), { ok: true })
-  assert.deepEqual((await store.list()).map(x => x.name), ['common', 'rare'])
-  assert.equal(statSync(join(dir, 'templates')).mode & 0o777, 0o700)
-  assert.equal(statSync(join(dir, 'templates', 'rare.json')).mode & 0o777, 0o600)
-  assert.equal(await store.get('../escape'), null)
 })
 
 // The shell's script with a stand-in document and stream, so its state line can be read after each stream event.
