@@ -25,7 +25,7 @@
 
 mission-status shows the progress of a Claude Code session in the Claude desktop app. It has two modes.
 
-- **Goal row** (the default, always on): a small table above the chat box. Each goal of the session has one line with a progress bar, the items left and an ETA. A short line under the goal says what it delivers. Under the goal in work, one word says what the session and its helpers do now (Thinking, Coding, Testing) and for how long, counted each second. The last line says how fresh the counts are. The ETA comes from how fast the goal's items close.
+- **Goal row** (the default, always on): a small table above the chat box. Each goal of the session has one line with a progress bar, the items left and an ETA. A short line under the goal says what it delivers. Under the goal in work, one word says what the session and its helpers do now (Thinking, Coding, Testing) and for how long, counted each second. Under the goals, each counter, progress and status board of the Dashboard tab shows as its own block with its title and the same figures; a counter and a board go two to a line. The last line says how fresh the counts are. The ETA comes from how fast the goal's items close.
 - **Pane** (on your start only): a live progress pane beside the chat that shows the goal, the stages, what done means for each stage, and where the work is right now.
 
 The pane has four levels: a **card** for each stage, **steps** inside a card, **sub-steps** under a step, and **sub-sub-steps** on one line under a sub-step (they pulse together when they run side by side). A step that waits on you shows an amber badge and "Needs you", and one Needs you line at the top of every tab counts and names those steps; press a name to go to its step.
