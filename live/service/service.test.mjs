@@ -40,7 +40,7 @@ function call(port, path, { method = 'GET', headers = {}, body } = {}) {
   })
 }
 
-const hook = (s, payload, headers = {}) => call(s.port, '/v1/hook/claude', { method: 'POST', headers: { 'x-ms-token': s.token, 'content-type': 'application/json', ...headers }, body: JSON.stringify(payload) })
+const hook = (s, payload) => call(s.port, '/v1/hook/claude', { method: 'POST', headers: { 'x-ms-token': s.token, 'content-type': 'application/json' }, body: JSON.stringify(payload) })
 const pre = (id, input) => ({ hook_event_name: 'PreToolUse', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl', tool_name: 'Bash', tool_use_id: id, tool_input: input })
 
 // Opens the page as the adapter does: /v1/open for a key, the shell for a cookie, then the stream.
@@ -211,11 +211,7 @@ test('one instance per machine: a second start finds the lock and exits; a stop 
   await again.stop()
 })
 
-test('a writer run fires nothing: its hook events are dropped, and the start hook returns at once', async t => {
-  const s = await service(t)
-  await hook(s, pre('tu-3', { command: 'x' }), { 'x-ms-writer': '1' })
-  await new Promise(r => setTimeout(r, 50))
-  assert.equal(existsSync(join(s.dir, 'sessions', 'claude-sess-1')), false)
+test('a writer run fires nothing: the start hook returns at once', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   let spawned = 0
@@ -225,10 +221,10 @@ test('a writer run fires nothing: its hook events are dropped, and the start hoo
   assert.deepEqual(readdirSync(dir), [])
 })
 
-const STUB_CLI = join(ROOT, 'live/service/fixtures/timeline-cli.mjs')
+const STUB_CLI = join(ROOT, 'live/service/fixtures/writer-cli.mjs')
 const until = async (ok, ms = 5000) => { for (const end = Date.now() + ms; !ok() && Date.now() < end;) await new Promise(r => setTimeout(r, 20)); assert.ok(ok(), `not seen in ${ms} ms`) }
 
-// A service whose Timeline writer is the stub CLI; `runs` counts its runs.
+// A service whose writers run the stub CLI; `runs(kind)` counts the runs of one writer kind.
 async function writerService(t, stubEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   const runLog = join(dir, 'runs.log')
@@ -236,7 +232,7 @@ async function writerService(t, stubEnv = {}) {
   delete env.MS_LIVE_WRITER
   const s = await startService({ dir, ports: [0, 0], tickMs: 60_000, writer: { command: [process.execPath, STUB_CLI], env } })
   t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
-  const runs = () => (existsSync(runLog) ? readFileSync(runLog, 'utf8').split('\n').length - 1 : 0)
+  const runs = (kind = 'timeline') => (existsSync(runLog) ? readFileSync(runLog, 'utf8').split('\n').filter(k => k === kind).length : 0)
   return { s, runs }
 }
 
@@ -262,6 +258,39 @@ test("the service runs the Timeline writer on a watched session's events and app
   const again = await startService({ dir: s.dir, ports: [0, 0], tickMs: 60_000 })
   t.after(() => again.stop())
   assert.deepEqual(again.sessions.get('sess-1').view.timeline, timeline())
+})
+
+test("a turn end with a page open runs the Current writer once, and its new card reaches the page stream as data", async t => {
+  const { s, runs } = await writerService(t)
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  const { cookie } = await openPage(s, 'sess-1')
+  const page = stream(s, 'sess-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.filter(x => x.createSurface).length === 5)
+  const opened = page.messages.length
+  await hook(s, { hook_event_name: 'Stop', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  const card = m => m.some(x => x.updateDataModel?.surfaceId === 'sess-1:current' && x.updateDataModel.path === '/outcomes' && x.updateDataModel.value['tests-pass']?.title === 'The test suite passes')
+  await page.until(card, 5000)
+  assert.equal(s.sessions.get('sess-1').view.outcomes['tests-pass'].shape, 'Checklist')
+  await new Promise(r => setTimeout(r, 300))
+  assert.equal(runs('current'), 1)
+  assert.deepEqual(page.messages.slice(opened).filter(x => !x.updateDataModel), [], 'the page got more than data')
+})
+
+test('an app with no writer command runs no writer and logs no error at its turn ends', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  const s = await startService({ dir, ports: [0, 0], tickMs: 60_000 })
+  t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
+  const event = kind => call(s.port, '/v1/event', { method: 'POST', headers: { 'x-ms-token': s.token, 'content-type': 'application/json' }, body: JSON.stringify({ v: 1, app: 'cursor', session: 'cur-1', kind }) })
+  await event('session.start')
+  const { cookie } = await openPage(s, 'cur-1')
+  const page = stream(s, 'cur-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.filter(x => x.createSurface).length === 5)
+  for (const kind of ['prompt', 'turn.end', 'prompt', 'turn.end']) await event(kind)
+  await new Promise(r => setTimeout(r, 300))
+  const logs = readdirSync(join(dir, 'logs')).map(f => readFileSync(join(dir, 'logs', f), 'utf8')).join('')
+  assert.doesNotMatch(logs, /writer/)
 })
 
 test("a writer's own run starts no writer and no view: its CLI's hooks post nothing", async t => {

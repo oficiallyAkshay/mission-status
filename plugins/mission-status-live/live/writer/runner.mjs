@@ -45,16 +45,11 @@ export function parseJson(text) {
 }
 
 // One writer run for a WriterRequest. Resolves { ok: true, result } (a checked WriterResult) or { ok: false, error },
-// in which case the caller keeps the last good view and logs the error. A checked compose result is saved to the
-// template store when one is given.
-export async function runWriter(request, { store = null, extra = null, run = runCli, cli = {}, componentCheck } = {}) {
-  const templates = store ? await store.list() : Object.values(request.view.templates ?? {})
-  const answer = await run(buildPrompt(request, { templates, extra }), { app: request.app, ...cli })
+// in which case the caller keeps the last good view and logs the error.
+export async function runWriter(request, { run = runCli, cli = {} } = {}) {
+  const answer = await run(buildPrompt(request), { app: request.app, ...cli })
   if (!answer.ok) return answer
   const parsed = parseJson(answer.text)
   if (!parsed) return { ok: false, error: 'the writer answered with no JSON object' }
-  const checked = checkResult(parsed, request.kind, { componentCheck })
-  if (!checked.ok || checked.result.kind !== 'compose' || !store) return checked
-  const saved = await store.save(checked.result.template)
-  return saved.ok ? checked : { ok: false, error: saved.error }
+  return checkResult(parsed, request.kind)
 }

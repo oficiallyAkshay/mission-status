@@ -17,7 +17,7 @@ unless the pane's own update call carries it, which the live view reads as a hin
 | PRs | "GitHub not read since …: these may be out of date" | "GitHub not read: these may be out of date." (no age: an age would need a send each minute, fixed rule 2) | WS5 | met | prs: the empty and stale notes |
 | PRs | State word: Open, Draft, Merged, Closed, Conflict | The same words in a chip | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | CI on the first line: running with its count and a ticking time, passed or failed with how long it ran | The same line, with the run's status mark; the time ticks in the page | WS5 | met | prs: a gh reply becomes the card's row |
-| PRs | Title, and two sentences of the description as its summary | The same text summary; a model summary is the writers' `summary` result (WS2) | WS5 | met | prs: a gh reply becomes the card's row |
+| PRs | Title, and two sentences of the description as its summary | The same text summary | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | Facts: lines added and deleted, files, the review | The same line | WS5 | met | prs: a gh reply becomes the card's row |
 | PRs | "Opened 5m ago" or "Merged 5m ago" | Dropped: a relative age needs a send each minute (fixed rule 2); `openedAt` and `mergedAt` are in the data | WS5 | dropped | |
 | PRs | Branch into its base | The same line | WS5 | met | prs: a gh reply becomes the card's row |

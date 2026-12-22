@@ -36,7 +36,7 @@ export function registerCatalog(register) {
   for (const e of COMPONENTS) register(e.name, e.draw)
 }
 
-// The component check the writer validation takes (live/writer/validate.mjs, checkTemplate): null, or what is wrong.
+// A component checked against its catalog schema: null, or what is wrong.
 export function componentCheck(component) {
   const e = byName.get(component?.component)
   return e ? e.schema(component) : `${JSON.stringify(component?.component)} is not in the catalog`

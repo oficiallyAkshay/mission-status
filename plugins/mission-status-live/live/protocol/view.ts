@@ -36,7 +36,7 @@ export interface SessionModel {
   waitingOn: string | null
   // Times are epoch ms; the page computes elapsed time itself, so nothing is sent each second.
   lastEventAt: number
-  // The update line (live/tabs/update.mjs): "Updated to x.y.z" for a minute, or a newer installed version that waits
+  // The update line (live/port/update.mjs): "Updated to x.y.z" for a minute, or a newer installed version that waits
   // for the service to restart; null for none.
   updateLine?: string | null
 }
