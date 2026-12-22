@@ -26,10 +26,10 @@ while events arrive. It sends the events since the last run, checks the answer a
 verbs; it keeps them in the session's `timeline.jsonl`, so a restart shows them. One run per session at a time; a
 trigger while one runs waits for the next run. The writer uses the app's own CLI and its sign-in.
 
-The plugin `plugins/mission-status-live/` is the route in Claude Code: its SessionStart command hook starts the service
-and writes a flag that keeps the pane from opening by itself, its other hooks (`start.mjs post`, each with a 2 second
-timeout) post every other event, and its mod opens the session's page in the desktop app's browser pane once per
-session. The hooks and the mod send the token and the payload only after the service's signature names the port and
+The plugin `plugins/mission-status-live/` is the route in Claude Code: its SessionStart command hook starts the service,
+its other hooks (`start.mjs post`, each with a 2 second timeout) post every other event, and its mod opens the session's
+page in the desktop app's browser pane once per session. Once the page opens, the mod writes the session's flag; while
+that flag and the service's pid file are there, the pane does not open by itself. The hooks and the mod send the token and the payload only after the service's signature names the port and
 pid it wrote to its files, so a program on the port gets nothing. The page shows "Not connected" when its stream
 fails. It carries a copy of the service, the protocol, the page and the catalog: after a change to them, run
 `node live/service/vendor.mjs` (CI fails on a stale copy). It needs Node 22.18 or later.

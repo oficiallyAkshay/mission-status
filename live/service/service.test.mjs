@@ -280,14 +280,14 @@ test("a writer's own run starts no writer and no view: its CLI's hooks post noth
   assert.equal(readFileSync(join(s.dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8').trim().split('\n').length, 2)
 })
 
-test('the start hook writes the pane flag, starts the service when none answers, and hands it the session start', async t => {
+test('the start hook writes no pane flag, so a session the page never opens on (a terminal) still gets the pane by itself', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   let s = null
   t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
   const input = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'sess-5', cwd: '/w', transcript_path: '/t/sess-5.jsonl' })
   const r = await startHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => { startService({ dir, ports: [0, 0] }).then(x => (s = x)) } })
   assert.equal(r, 'sent')
-  assert.ok(existsSync(join(dir, 'flags', 'sess-5')))
+  assert.equal(existsSync(join(dir, 'flags', 'sess-5')), false, 'only the adapter mod writes the flag, once the page opens on the desktop')
   await new Promise(r => setTimeout(r, 50))
   assert.match(readFileSync(join(dir, 'sessions', 'claude-sess-5', 'events.jsonl'), 'utf8'), /"kind":"session.start"/)
 })
