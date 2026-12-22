@@ -29,11 +29,19 @@
 
 .ms-item { padding: 2px 0; }
 .ms-entry { list-style: none; }
-.ms-entry-head { display: flex; gap: var(--space); align-items: baseline; flex-wrap: wrap; }
-.ms-entry summary { cursor: pointer; }
+/* A long title wraps inside its own column, so the verb, time and tally stay on its first line. An entry with lines
+   shows a mark that turns when it opens; an entry with none keeps the same space, so the verbs line up. */
+.ms-entry-head { display: flex; gap: var(--space); align-items: baseline; }
+.ms-entry-head > * { flex: none; white-space: nowrap; }
+.ms-entry-head > .ms-label { flex: 0 1 auto; min-width: 0; white-space: normal; }
+.ms-entry-head::before { content: ""; flex: none; width: 10px; color: var(--muted); }
+.ms-entry summary { cursor: pointer; list-style: none; }
+.ms-entry summary::-webkit-details-marker { display: none; }
+.ms-entry summary::before { content: "\25B8"; }
+.ms-entry details[open] > summary::before { content: "\25BE"; }
 .ms-entry summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ms-at { color: var(--muted); font-variant-numeric: tabular-nums; }
-.ms-lines { margin: 4px 0 0; padding-left: 22px; color: var(--muted); }
+.ms-lines { margin: 4px 0 0; padding-left: 32px; color: var(--muted); }
 
 .ms-stage { background: var(--raised); }
 .ms-stage > .ms-head .ms-note { margin-left: auto; }
