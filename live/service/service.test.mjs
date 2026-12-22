@@ -272,6 +272,10 @@ test("a turn end with a page open runs the Current writer once, and its new card
   const card = m => m.some(x => x.updateDataModel?.surfaceId === 'sess-1:current' && x.updateDataModel.path === '/outcomes' && x.updateDataModel.value['tests-pass']?.title === 'The test suite passes')
   await page.until(card, 5000)
   assert.equal(s.sessions.get('sess-1').view.outcomes['tests-pass'].shape, 'Checklist')
+  // The column the writer added to its Checklist card is in the data the page stream got.
+  const sent = page.messages.findLast(x => x.updateDataModel?.path === '/outcomes').updateDataModel.value['tests-pass']
+  assert.deepEqual(sent.columns, [{ id: 'reviewer', label: 'Reviewer' }])
+  assert.deepEqual(sent.rows.map(r => r.cells), [{ reviewer: 'reviewer-1' }])
   await new Promise(r => setTimeout(r, 300))
   assert.equal(runs('current'), 1)
   assert.deepEqual(page.messages.slice(opened).filter(x => !x.updateDataModel), [], 'the page got more than data')
