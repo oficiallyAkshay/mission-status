@@ -171,3 +171,38 @@ export const boardTotal = (p: Panel): string =>
     .filter(x => x.k > 0)
     .map(x => `${x.k} ${x.s}`)
     .join(' · ')
+
+// ---- The words of a widget, shared by the Dashboard tab and the goal row, so both show the same figures ----
+
+// A counter's figure ("4 of 9") and, when it moved, its change ("+3 from 1, better").
+export function counterWords(p: Panel): { value: string; change: string | null; verdict: Verdict } {
+  const moved = counterChange(p)
+  const verdict = verdictOf(p.better, moved)
+  return {
+    value: `${figure(p.value ?? null)}${p.of != null ? ` of ${figure(p.of)}` : ''}`,
+    change: moved === null ? null : `${change(moved)} from ${figure(p.prev ?? null)}${verdict === null ? '' : `, ${verdict}`}`,
+    verdict,
+  }
+}
+
+// A progress widget's lines: each part, then the total when there is more than one part ("3 of 4 · 75%").
+export type ProgressLine = { name: string; text: string; n: number; m: number; isTotal: boolean }
+export function progressWords(p: Panel): ProgressLine[] {
+  const parts = p.parts ?? []
+  const done = (n: number | null, m: number) => (n === null ? `${NO_VALUE} of ${figure(m)}` : `${figure(n)} of ${figure(m)} · ${percentOf(n, m)}%`)
+  const total = progressTotal(p)
+  return [
+    ...parts.map(x => ({ name: x.name, text: done(x.n, x.m), n: x.n ?? 0, m: x.m, isTotal: false })),
+    // One part is its own total.
+    ...(parts.length > 1 ? [{ name: 'Total', text: done(total.n, total.m), n: total.n, m: total.m, isTotal: true }] : []),
+  ]
+}
+
+// A status board's states: the word, and the icon and color both views draw beside it. A color never stands alone.
+export const BOARD_LOOK = {
+  up: { icon: 'passing', color: 'success', word: 'Up' },
+  degraded: { icon: 'running', color: 'warning', word: 'Degraded' },
+  down: { icon: 'failing', color: 'error', word: 'Down' },
+} as const
+export const NOT_MEASURED = { icon: 'none', color: undefined, word: 'Not measured' } as const
+export const boardWords = (p: Panel) => (p.things ?? []).map(x => ({ name: x.name, ...(x.state === null ? NOT_MEASURED : BOARD_LOOK[x.state]) }))
