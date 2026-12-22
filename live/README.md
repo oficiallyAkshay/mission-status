@@ -1,30 +1,38 @@
 # live view
 
-A live HTML view of a coding session, drawn from A2UI messages. Work in progress; the pane in
-`plugins/mission-status/` is unchanged and still the installed product.
+A live HTML view of a coding session, drawn from A2UI messages. The plugin `plugins/mission-status-live/` carries it;
+the pane in `plugins/mission-status/` is a separate plugin.
 
 | Folder | What it holds |
 |---|---|
 | `protocol/` | The contracts every part works to: events, the service's HTTP surface, the view model, the catalog and the writers. |
-| `page/` | The page shell (`shell.html`, `shell.mjs`, `shell.css`), the runtime that applies A2UI messages and draws surfaces (`render.mjs`), the component registry (`registry.mjs`), the glue from the view model to surfaces (`glue.mjs`) and the template store (`templates.mjs`). |
-| `catalog/` | The component catalog `mission-status/v1`: 5 atoms, 5 molecules and 10 organisms, each a schema and a drawing the page registers in place of its fallback (`registerCatalog`), the basic components it re-exports, and `componentCheck` for the writer check. `node live/catalog/gallery.mjs > gallery.html` writes a gallery of all 20 in light and dark from made-up data. |
+| `page/` | The page shell (`shell.html`, `shell.mjs`, `shell.css`), the runtime that applies A2UI messages and draws surfaces (`render.mjs`), the component registry (`registry.mjs`), and the glue from the view model to surfaces (`glue.mjs`). |
+| `catalog/` | The component catalog `mission-status/v1`: 5 atoms, 5 molecules and 10 organisms, each a schema and a drawing the page registers in place of its fallback (`registerCatalog`), the basic components it re-exports, and `componentCheck`, each component checked against its schema. `node live/catalog/gallery.mjs > gallery.html` writes a gallery of all 20 in light and dark from made-up data. |
 | `service/` | The live service: one per machine on 127.0.0.1 from port 47800. It takes the hooks' events, redacts them, keeps them 7 days, folds them into each session's view and streams A2UI messages to the page. `start.mjs` is the plugin's SessionStart hook; `vendor.mjs` copies what the service runs into the plugin. |
 | `adapters/` | The route for Codex, Gemini CLI, Cursor and Copilot CLI. Each app's hooks run `shim.mjs <app>`, which maps the app's hook JSON to one event (the app's folder holds its mapper and a hook config to copy, with `/path/to/mission-status` replaced by this checkout's path), starts the service when none answers, posts the event and opens the session's page once in the system browser. `COVERAGE` in `protocol/events.ts` says which events each app gives and lacks, and whether a real session has checked it. |
 | `tabs/prs/`, `tabs/watches/` | The PRs and Watches tabs: the pull requests the session made (from its calls, then read from gh once a minute, a failed read tried again after 5 seconds, doubled up to 10 minutes) and the background work that waits (from its calls, the jobs' output files and the task notifications in the transcript), each with the tab's component list, all with no model. The service reads gh, the output files and the transcript only for a session with a page open. |
 | `port/` | Pane parity: `parity.md`, the table of what the live view keeps of the pane, row by row, and the update line (`update.mjs`). |
-| `writer/` | The model writers: prompts, the Decider, the CLI runner that runs with `MS_LIVE_WRITER=1`, and the check of every writer answer. |
+| `writer/` | The two model writers the service runs, Timeline and Current: their prompts, the CLI runner that runs with `MS_LIVE_WRITER=1`, and the check of every writer answer. |
 | `tabs/` | The Current, Timeline and Runbook tabs: each tab's components, and the rules for its data. Current holds only open outcomes (a done or ruled-out one moves to `closed`); Timeline only appends, one verb per entry; Runbook takes the pane's runbooks. |
 
-The page shell knows only the five tabs. A writer adds a card (a new outcome), a column (a new entry in an
-outcome's `columns`) or a composed part (a saved template) as data, and the page draws it with no new HTML.
+The page shell knows only the five tabs. The Current writer adds a card (a new outcome) or a column (a new entry in an
+outcome's `columns`) as data, and the page draws it with no new HTML.
 
 Every writer runs the app's own CLI with `MS_LIVE_WRITER=1`. Every hook calls `isWriterRun()` from
 `writer/guard.mjs` first and returns at once when it is true, so a writer never starts a view or another writer.
 
-The service runs the Timeline writer for a session with a page open: at each turn end, and at most once in 2 minutes
-while events arrive. It sends the events since the last run, checks the answer and appends the entries with their
-verbs; it keeps them in the session's `timeline.jsonl`, so a restart shows them. One run per session at a time; a
-trigger while one runs waits for the next run. The writer uses the app's own CLI and its sign-in.
+The service runs two writers for a session with a page open, and no others:
+
+- Timeline: at each turn end, and at most once in 2 minutes while events arrive. It appends entries with their verbs
+  and keeps them in the session's `timeline.jsonl`, so a restart shows them.
+- Current: at each turn end, and at most once in 2 minutes while a turn is open. Its new and changed outcomes go into
+  Current, and the outcomes it closes move to `closed`. It keeps each result in the session's `current.jsonl`, so a
+  restart shows its cards.
+
+Each run gets the events since the last run of its kind, and its answer is checked before it reaches the view. One run
+of each kind per session at a time; a trigger while one runs waits for the next run. A writer uses the app's own CLI
+and its sign-in: Claude Code, Codex and Gemini CLI. Cursor and Copilot CLI have no writer command, so their sessions run
+no writer.
 
 The plugin `plugins/mission-status-live/` is the route in Claude Code: its SessionStart command hook starts the service,
 its other hooks (`start.mjs post`, each with a 2 second timeout) post every other event, and its mod opens the session's
