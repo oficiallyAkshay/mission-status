@@ -116,10 +116,13 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       s.cwd = e.cwd ?? s.cwd
       s.transcript = e.transcript ?? s.transcript
     }
-    // The Timeline entries writers gave before the restart.
+    // The Timeline entries and the Current results writers gave before the restart.
     const s = sessions.get(m[2])
     for (const line of (readText(join(dir, 'sessions', name, 'timeline.jsonl')) ?? '').split('\n')) {
       try { if (s) s.view = applyResult(s.view, { kind: 'timeline', append: [JSON.parse(line)] }) } catch {}
+    }
+    for (const line of (readText(join(dir, 'sessions', name, 'current.jsonl')) ?? '').split('\n')) {
+      try { if (s) s.view = applyResult(s.view, JSON.parse(line)) } catch {}
     }
   }
 
@@ -146,7 +149,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   }
 
   // One writer run of a kind for a watched session's new events: its answer is checked, then applied to the view
-  // (Timeline's entries are also kept on disk). One run of each kind per session at a time; a trigger while one runs
+  // and kept on disk (Timeline's new entries, Current's whole result). One run of each kind per session at a time; a trigger while one runs
   // is held for the next. An app with no writer command runs none. The run's CLI has MS_LIVE_WRITER=1, so its own
   // hooks start no view and no writer (fixed rule 5).
   async function runKind(kind, id, s) {
@@ -163,8 +166,8 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       const r = await runWriter(request, { cli: { cwd: s.cwd && existsSync(s.cwd) ? s.cwd : undefined, ...writer } })
       if (!r.ok) { write(`${kind} writer: ${r.error}`); return }
       const next = applyResult(s.view, r.result)
-      const added = kind === 'timeline' ? next.timeline.slice(s.view.timeline.length) : []
-      if (added.length) appendFileSync(join(dir, 'sessions', `${s.app}-${id}`, 'timeline.jsonl'), added.map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
+      const kept = kind === 'timeline' ? next.timeline.slice(s.view.timeline.length) : [r.result]
+      if (kept.length) appendFileSync(join(dir, 'sessions', `${s.app}-${id}`, `${kind}.jsonl`), kept.map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
       change(id, s, next)
     } catch (err) { write(`${kind} writer: ${err.message}`) } finally {
       w.writing = false
