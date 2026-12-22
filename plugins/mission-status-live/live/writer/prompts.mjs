@@ -19,7 +19,8 @@ Verbs: ${VERBS.join(', ')}. Append only entries for the new events; never rewrit
 Outcome: {"id","title","status","shape","columns"?:[{"id","label"}],"rows":[{"id","label","status","since":null,"note":null,"n"?,"m"?,"cells"?:{"<column id>":"..."},"children"?:[]}],"source":null,"gate":null,"openedAt":0,"updatedAt":0}
 Name each outcome as a state of the person's world ("14 memory files hold the new rule"). Return only the outcomes
 that changed. shape is one of ${OUTCOME_SHAPES.join(', ')}.
-To add a card, return a new outcome. To add a column, add one {"id","label"} to columns and a cell with that id to each row.`,
+To add a card, return a new outcome. To add a column, add one {"id","label"} to columns and a cell with that id to each row.
+A card with columns draws every one of them: a LiveTable or a CellGrid as it is, a Chart with one column of numbers as bars, and a card of any other shape as a table with the row label first, then your columns.`,
 }
 
 const TASKS = {

@@ -82,5 +82,7 @@ test('a writer run past its limit is stopped and its result dropped', async () =
 test('each writer prompt asks for its own JSON shape', () => {
   for (const kind of ['timeline', 'current']) assert.match(buildPrompt(request(kind)), new RegExp(`"kind":"${kind}"`))
   assert.throws(() => buildPrompt(request('compose')), /no prompt for writer kind compose/)
+  // The rule the page follows for a column (Outcome in live/page/registry.mjs).
+  assert.match(buildPrompt(request('current')), /a card of any other shape as a table with the row label first, then your columns/)
 })
 

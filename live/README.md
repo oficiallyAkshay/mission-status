@@ -16,7 +16,9 @@ the pane in `plugins/mission-status/` is a separate plugin.
 | `tabs/` | The Current, Timeline and Runbook tabs: each tab's components, and the rules for its data. Current holds only open outcomes (a done or ruled-out one moves to `closed`); Timeline only appends, one verb per entry; Runbook takes the pane's runbooks. |
 
 The page shell knows only the five tabs. The Current writer adds a card (a new outcome) or a column (a new entry in an
-outcome's `columns`) as data, and the page draws it with no new HTML.
+outcome's `columns`) as data, and the page draws it with no new HTML. A card with columns draws every one of them: a
+LiveTable or a CellGrid as it is, a Chart with one column of numbers as bars, and a card of any other shape as a table
+with the row label first, then the columns (`Outcome` in `page/registry.mjs`; the writer prompt says the same).
 
 Every writer runs the app's own CLI with `MS_LIVE_WRITER=1`. Every hook calls `isWriterRun()` from
 `writer/guard.mjs` first and returns at once when it is true, so a writer never starts a view or another writer.

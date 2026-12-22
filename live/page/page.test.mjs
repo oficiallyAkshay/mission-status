@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { ATOMS, BASIC, MOLECULES, ORGANISMS } from '../protocol/catalog.ts'
-import { TABS } from '../protocol/view.ts'
+import { OUTCOME_SHAPES, TABS } from '../protocol/view.ts'
+import { registerCatalog } from '../catalog/index.mjs'
 import { applyResult, dataUpdates, openSurface, surfaceId, TAB_COMPONENTS } from './glue.mjs'
 import { createRegistry } from './registry.mjs'
 import { createRuntime, toHtml } from './render.mjs'
@@ -31,11 +32,30 @@ const write = async (v, result) => {
   return r.result
 }
 
-function page(v) {
-  const runtime = createRuntime(createRegistry().draws)
+function page(v, registry = createRegistry()) {
+  const runtime = createRuntime(registry.draws)
   for (const m of openSurface('s1', 'current', v)) runtime.apply(m)
   return { runtime, html: () => toHtml(runtime.draw(surfaceId('s1', 'current'))) }
 }
+
+// Every piece of text in the drawn nodes of one card.
+function texts(p, id) {
+  const out = []
+  const walk = (node, inCard) => {
+    if (node == null || typeof node !== 'object') return void (inCard && out.push(String(node)))
+    for (const c of node.children ?? []) walk(c, inCard || node.attrs?.['data-outcome'] === id)
+  }
+  walk(p.runtime.draw(surfaceId('s1', 'current')), false)
+  return out
+}
+
+// A card of one shape with a column the writer added and a cell of it on each of its 3 rows.
+const reviewed = shape => ({
+  id: 'steps', title: 'Every step has a reviewer', status: 'running', shape,
+  columns: [{ id: 'reviewer', label: 'Reviewer' }],
+  rows: ['Draft', 'Check', 'Publish'].map((label, i) => ({ id: `r${i}`, label, status: 'open', since: null, note: null, cells: { reviewer: `reviewer-${i}` } })),
+  source: null, gate: null, openedAt: 3, updatedAt: 3,
+})
 
 // Applies a writer result as the service will: new view, then only the data messages that changed.
 function update(p, before, result) {
@@ -78,6 +98,47 @@ test('a writer adds a new column and the page draws its header and cells', async
   const html = p.html()
   assert.match(html, /<th scope="col" data-col="p95">p95<\/th>/)
   assert.match(html, /<td data-col="p95">3m<\/td>/)
+})
+
+test('a writer adds a column to a Checklist card and the page draws its label and the cell of every row', async () => {
+  const v = view()
+  const p = page(v)
+  update(p, v, await write(v, { kind: 'current', outcomes: [reviewed('Checklist')], closed: [] }))
+  const drawn = texts(p, 'steps')
+  for (const t of ['Reviewer', 'reviewer-0', 'reviewer-1', 'reviewer-2', 'Draft', 'Check', 'Publish']) assert.ok(drawn.includes(t), `${t} is not drawn`)
+})
+
+test('a card with a column draws that column on every shape, with the fallback drawings and with the catalog', async () => {
+  const catalog = createRegistry()
+  registerCatalog(catalog.register)
+  for (const shape of OUTCOME_SHAPES) {
+    for (const [name, registry] of [['fallback', createRegistry()], ['catalog', catalog]]) {
+      const v = view()
+      const p = page(v, registry)
+      const card = reviewed(shape)
+      card.rows[0].note = 'waits for a second look'
+      card.rows[1].children = [{ id: 'sub', label: 'Spelling', status: 'open', since: null, note: null, cells: { reviewer: 'reviewer-sub' } }]
+      update(p, v, await write(v, { kind: 'current', outcomes: [card], closed: [] }))
+      const drawn = texts(p, 'steps')
+      for (const t of ['Reviewer', 'reviewer-0', 'reviewer-1', 'reviewer-2']) assert.ok(drawn.includes(t), `${shape}, ${name}: ${t} is not drawn`)
+      // A shape that draws as a table for its column keeps what its own drawing shows of a row: its label, its note
+      // and its sub-rows.
+      if (!['LiveTable', 'CellGrid'].includes(shape)) for (const t of ['Draft', 'Check', 'Publish', 'waits for a second look', 'Spelling', 'reviewer-sub']) assert.ok(drawn.includes(t), `${shape}, ${name}: ${t} is not drawn`)
+    }
+  }
+})
+
+test('a Chart card with one column of numbers stays a chart', async () => {
+  const registry = createRegistry()
+  registerCatalog(registry.register)
+  const v = view()
+  const p = page(v, registry)
+  const card = { ...reviewed('Chart'), columns: [{ id: 'mins', label: 'minutes' }] }
+  card.rows.forEach((r, i) => { r.cells = { mins: i + 2 } })
+  update(p, v, await write(v, { kind: 'current', outcomes: [card], closed: [] }))
+  assert.match(p.html(), /<figure class="ms-chart"/)
+  const drawn = texts(p, 'steps')
+  for (const t of [' (minutes)', '2', '3', '4']) assert.ok(drawn.includes(t), `${t} is not drawn`)
 })
 
 test('a closed outcome leaves the page', async () => {
