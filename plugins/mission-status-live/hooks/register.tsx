@@ -9,9 +9,9 @@ const WAIT_MS = 5000
 const OPENED_KEY = 'opened'
 const STATE_DIR_NAME = 'mission-status-live'
 
-// The service's state folder, as live/service/state.mjs finds it.
-export function stateDirOf(home: string, xdg: string | undefined): string {
-  return `${xdg || `${home}/.local/state`}/${STATE_DIR_NAME}`
+// The service's state folder, as live/service/state.mjs finds it: MS_LIVE_HOME names it outright.
+export function stateDirOf(home: string, xdg: string | undefined, named?: string): string {
+  return named || `${xdg || `${home}/.local/state`}/${STATE_DIR_NAME}`
 }
 
 // The session id is the transcript file's base name.
@@ -48,7 +48,7 @@ async function connect($: EngineInterface, open: boolean): Promise<void> {
   if ((await $.env.get('MS_LIVE_WRITER')) === '1' || busy) return
   busy = true
   try {
-    const dir = stateDirOf((await $.env.get('HOME')) ?? '', await $.env.get('XDG_STATE_HOME'))
+    const dir = stateDirOf((await $.env.get('HOME')) ?? '', await $.env.get('XDG_STATE_HOME'), await $.env.get('MS_LIVE_HOME'))
     const found = await findService($, dir)
     if (!found) return
     const session = sessionOf((await $.session.info()).transcriptPath)
@@ -60,6 +60,9 @@ async function connect($: EngineInterface, open: boolean): Promise<void> {
     if (!url) return
     await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url } as never)
     await $.store.set(`${OPENED_KEY}:${session}`, Date.now())
+    // The pane's auto-open guard reads this flag (plugins/mission-status/hooks/surface.ts): it is written only here,
+    // once the page shows the session, so a session with no page leaves the pane to open by itself.
+    await $.fs.write(`${dir}/flags/${session}`, String(Date.now()))
   } finally {
     busy = false
   }

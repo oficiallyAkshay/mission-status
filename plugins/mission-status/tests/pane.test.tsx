@@ -728,7 +728,7 @@ test('while the live view shows this session, agent updates do not open the pane
   on('ui.open', { id: 'progress' }, (_: unknown, e: { id: string }) => (opened.push(e.id), { value: { isPlaced: true } }))
   on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
   on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/p/live-0001.jsonl' } }))
-  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: live.on && e.path === '/home/u/.local/state/mission-status-live/flags/live-0001' }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: live.on && ['/home/u/.local/state/mission-status-live/flags/live-0001', '/home/u/.local/state/mission-status-live/pid'].includes(e.path) }))
   await start($, on)
   await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
   expect(opened.filter(x => x === 'progress').length).toBeGreaterThan(0)
@@ -739,6 +739,37 @@ test('while the live view shows this session, agent updates do not open the pane
   expect(opened.filter(x => x === 'progress')).toEqual([])
   await $.command.run({ command: 'mission-status' } as never).catch(() => undefined)
   expect(opened.filter(x => x === 'progress').length).toBe(1)
+})
+
+test('after the live service stops (its pid file is gone), the session flag left behind no longer keeps the pane shut', async ($, on) => {
+  const opened: string[] = []
+  const files = new Set(['/home/u/.local/state/mission-status-live/flags/live-0002', '/home/u/.local/state/mission-status-live/pid'])
+  on('ui.open', { id: 'progress' }, (_: unknown, e: { id: string }) => (opened.push(e.id), { value: { isPlaced: true } }))
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : undefined }))
+  on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/p/live-0002.jsonl' } }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: files.has(e.path) }))
+  await start($, on)
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
+  opened.length = 0
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 1 })
+  expect(opened.filter(x => x === 'progress')).toEqual([])
+  // The service removes its pid file when it stops; nothing removes the flag.
+  files.delete('/home/u/.local/state/mission-status-live/pid')
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
+  expect(opened.filter(x => x === 'progress').length).toBeGreaterThan(0)
+})
+
+test('the live guard reads the folder MS_LIVE_HOME names, as the live service does', async ($, on) => {
+  const opened: string[] = []
+  on('ui.open', { id: 'progress' }, (_: unknown, e: { id: string }) => (opened.push(e.id), { value: { isPlaced: true } }))
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/home/u' : e.name === 'MS_LIVE_HOME' ? '/live-home' : undefined }))
+  on('session.info', () => ({ value: { transcriptPath: '/home/u/.claude/projects/p/live-0003.jsonl' } }))
+  on('fs.exists', (_: unknown, e: { path: string }) => ({ value: ['/live-home/flags/live-0003', '/live-home/pid'].includes(e.path) }))
+  await start($, on)
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
+  opened.length = 0
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 1 })
+  expect(opened.filter(x => x === 'progress')).toEqual([])
 })
 
 test('badges and trunk lines draw at a fixed 16 px width, so a column never stretches them', async ($, on) => {
