@@ -2,7 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderChildren } from 'claude-code'
 import { GOAL_METER_W, LIVE_H, goalMeterSvg, liveWordSvg, liveWordWidth } from './bars'
 import { argsOf, checkGoals, goalEta, mergeGoals, refusalOf } from './model'
-import type { Goal, GoalAct } from '../types'
+import { mergePanels } from './panels'
+import { PANELS_PROPERTY } from './update-schema'
+import type { Goal, GoalAct, Panel } from '../types'
 
 // The goal row: one line per goal of the session, in the band above the chat box, so the counts show with no pane.
 // Its own tool and its own stored value: the row needs no start of the pane. It draws only what the agent's last goals
@@ -13,6 +15,8 @@ import type { Goal, GoalAct } from '../types'
 const goalsAtom = atom({ plugin: 'mission-status', key: 'goals' } as const, [] as Goal[])
 const goalsAtAtom = atom({ plugin: 'mission-status', key: 'goalsAt' } as const, 0)
 const actsAtom = atom({ plugin: 'mission-status', key: 'goalActs' } as const, [] as GoalAct[])
+// The Dashboard tab's panels: the same stored list the pane's update tool and a job's PANEL: lines write.
+const panelsAtom = atom({ plugin: 'mission-status', key: 'panels' } as const, [] as Panel[])
 // The age of the counts as shown ("12s ago"): the ager writes it only when the text changes, so the row redraws once a
 // second for the first minute and once a minute after that.
 const ageAtom = atom({ plugin: 'mission-status', key: 'goalAge' } as const, '')
@@ -180,7 +184,8 @@ export const GOALS_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = 
     'never an id. about is one short sentence on what the goal delivers, under its name. left is the items still to ' +
     'do; of is the total, when a fixed total exists. active marks the goal the ' +
     'work is on now: the live line of what the session and its helpers do shows under it. The row works out each ETA ' +
-    'from how fast items close, so send no time. It needs no pane.',
+    'from how fast items close, so send no time. It needs no pane. panels are the Dashboard readouts, the same as the ' +
+    "pane's update tool takes; send goals, panels or both.",
   inputSchema: {
     type: 'object',
     properties: {
@@ -192,8 +197,8 @@ export const GOALS_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = 
           required: ['name', 'left'],
         },
       },
+      panels: PANELS_PROPERTY,
     },
-    required: ['goals'],
   },
 }
 
@@ -226,14 +231,28 @@ async function helperName($: EngineInterface, agentId: string): Promise<string> 
 export function registerBand(on: On): void {
   on('tool.call', { tool: GOALS_TOOL }, async ($, e) => {
     const args = argsOf(e as unknown as Record<string, unknown>)
-    const errors = checkGoals(args.goals)
+    if (args.goals === undefined && args.panels === undefined) return { deny: refusalOf(['send goals, panels or both']) }
+    // Both are checked before either is written, so a bad panel refuses the whole call.
+    const errors = [
+      ...(args.goals === undefined ? [] : checkGoals(args.goals)),
+      ...(args.panels === undefined ? [] : mergePanels(await read($, panelsAtom), args.panels).errors),
+    ]
     if (errors.length > 0) return { deny: refusalOf(errors) }
+    // A script's panel that landed since the check can fill the list: the reply names what then did not fit.
+    let left = ''
+    if (args.panels !== undefined)
+      await update($, panelsAtom, old => {
+        const merged = mergePanels(old ?? [], args.panels)
+        left = merged.errors.length === 0 ? '' : ` Not shown: ${merged.errors.join('; ')}.`
+        return merged.panels
+      })
+    if (args.goals === undefined) return { result: `The panels are saved.${left}` }
     const at = Date.now()
     const written = await update($, goalsAtom, old => mergeGoals(old ?? [], args.goals as unknown[], at))
     await update($, goalsAtAtom, () => at)
     await startAger($)
     const lines = (written ?? []).map(g => goalLineOf(g, at))
-    return { result: lines.length === 0 ? 'The goal row is hidden.' : `The goal row shows: ${lines.map(l => `${l.name}: ${l.count}${l.eta === '' ? '' : ` · ${l.eta}`}`).join('; ')}.` }
+    return { result: `${lines.length === 0 ? 'The goal row is hidden.' : `The goal row shows: ${lines.map(l => `${l.name}: ${l.count}${l.eta === '' ? '' : ` · ${l.eta}`}`).join('; ')}.`}${left}` }
   })
 
   // Every tool call of the session and its helpers sets that actor's word; nothing else changes.

@@ -1,5 +1,5 @@
-import { expect, test } from 'claude-code/testing'
-import { ACT_KEEP_MS, ACTOR_S, ageText, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
+import { expect, mock, test } from 'claude-code/testing'
+import { ACT_KEEP_MS, ACTOR_S, GOALS_TOOL, ageText, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
 import { checkGoals, goalEta, mergeGoals } from '../hooks/model'
 import type { Goal } from '../types'
 
@@ -94,4 +94,39 @@ test('goal-row-keeps-a-goal-description', () => {
   const g = mergeGoals([], [{ name: 'A', about: 'The row shows the counts', left: 1, of: 2 }], 0)[0] as Goal
   expect(goalLineOf(g, 0).about).toBe('The row shows the counts')
   expect(checkGoals([{ name: 'A', left: 1, about: 3 }])).toEqual(['goals[0].about must be text'])
+})
+
+test('goal-row-tool-takes-panels-with-no-pane-started', async ($, on) => {
+  const panels = { value: [] as any[] }
+  const goals = { value: [] as any[] }
+  on('state.set', (_: unknown, e: { plugin: string; key: string; value: unknown }, next: any) => {
+    const v = e.value as any
+    const plain = v !== null && typeof v === 'object' && !Array.isArray(v) && 'value' in v ? v.value : v
+    if (e.plugin === 'mission-status' && e.key === 'panels') panels.value = plain
+    if (e.plugin === 'mission-status' && e.key === 'goals') goals.value = plain
+    return next(e)
+  })
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const call = (args: Record<string, unknown>) => $.tool.call({ tool: GOALS_TOOL, ...args } as never)
+  // Panels alone: the same merge and the same stored list as the pane's update, with no pane started.
+  await call({ panels: [{ id: 'files', kind: 'counter', title: 'Files', value: 1, of: 9 }] })
+  expect(panels.value).toEqual([{ id: 'files', kind: 'counter', title: 'Files', stage: null, better: null, value: 1, of: 9, prev: null }])
+  await call({ goals: [{ name: 'Files Moved', left: 5, of: 9 }], panels: [{ id: 'files', value: 4 }] })
+  expect([panels.value[0].value, panels.value[0].prev]).toEqual([4, 1])
+  expect(goals.value.map((g: Goal) => g.name)).toEqual(['Files Moved'])
+  // A bad panel refuses the whole call: the goals and the panels stay as they were.
+  const refused = JSON.stringify(await call({ goals: [], panels: [{ id: 'bad', kind: 'gauge' }] }))
+  expect(refused).toMatch(/wrote nothing.*kind must be one of/)
+  expect(goals.value.length).toBe(1)
+  expect(panels.value.length).toBe(1)
+  // The panel caps hold: the thirteenth panel is refused.
+  await call({ panels: Array.from({ length: 11 }, (_, k) => ({ id: `c${k}`, kind: 'counter', value: k })) })
+  expect(panels.value.length).toBe(12)
+  expect(JSON.stringify(await call({ panels: [{ id: 'late', kind: 'counter', value: 1 }] }))).toMatch(/at most 12 panels/)
+  expect(JSON.stringify(await call({}))).toMatch(/send goals, panels or both/)
 })
