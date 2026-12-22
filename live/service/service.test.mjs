@@ -349,6 +349,12 @@ async function foreign(t) {
   return { port: server.address().port, seen }
 }
 
+// Starts our own service in this process, as the spawned server would; `box.s` holds it once it listens.
+const inProcess = (dir, box, t) => {
+  t.after(async () => { await box.s?.stop() })
+  return () => { startService({ dir, ports: [0, 0] }).then(x => (box.s = x)) }
+}
+
 test('with another program on the port, the plugin sends it nothing: no token and no payload', async t => {
   const other = await foreign(t)
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
@@ -358,14 +364,55 @@ test('with another program on the port, the plugin sends it nothing: no token an
   writeFileSync(join(dir, 'pid'), '1')
   writeFileSync(join(dir, 'token'), 'made-up-token')
   const input = JSON.stringify(pre('tu-9', { command: 'x' }))
-  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir } }), 'no service')
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => {} }), 'no service')
   assert.deepEqual(other.seen.filter(r => r.method !== 'GET' || r.token || r.body), [])
   // One that copies the signature's name is still not ours: its pid and port are not the ones the service wrote.
   const fake = createServer((req, res) => res.end(JSON.stringify({ name: 'mission-status-live', version: '9', pid: 1, port: 1 })))
   await new Promise(r => fake.listen(0, '127.0.0.1', r))
   t.after(() => new Promise(r => fake.close(r)))
   writeFileSync(join(dir, 'port'), String(fake.address().port))
-  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir } }), 'no service')
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => {} }), 'no service')
+  // With our service started beside it, the event goes to ours, and the other program still gets no token and no payload.
+  writeFileSync(join(dir, 'port'), String(other.port))
+  const box = {}
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: inProcess(dir, box, t) }), 'sent')
+  await new Promise(r => setTimeout(r, 50))
+  assert.match(readFileSync(join(dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8'), /tu-9/)
+  assert.deepEqual(other.seen.filter(r => r.method !== 'GET' || r.token || r.body), [])
+})
+
+test('on a busy machine, a post hook whose signature answer is held 800 ms still delivers the event', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const posts = []
+  const slow = createServer((req, res) => {
+    let body = ''
+    req.on('data', c => (body += c)).on('end', () => {
+      if (req.method === 'POST') { posts.push({ token: req.headers['x-ms-token'], body }); return res.end('{}') }
+      setTimeout(() => res.end(JSON.stringify({ name: 'mission-status-live', version: '9', pid: 4242, port: slow.address().port })), 800)
+    })
+  })
+  await new Promise(r => slow.listen(0, '127.0.0.1', r))
+  t.after(() => new Promise(r => { slow.closeAllConnections(); slow.close(r) }))
+  writeFileSync(join(dir, 'port'), String(slow.address().port))
+  writeFileSync(join(dir, 'pid'), '4242')
+  writeFileSync(join(dir, 'token'), 'made-up-token')
+  const input = JSON.stringify(pre('tu-11', { command: 'x' }))
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: () => assert.fail('the service answered: none is started') }), 'sent')
+  assert.deepEqual(posts, [{ token: 'made-up-token', body: input }])
+})
+
+test('a service that stopped mid-session is started again by the next post hook, and the event is stored', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const first = await startService({ dir, ports: [0, 0] })
+  await first.stop()
+  const box = {}
+  const input = JSON.stringify(pre('tu-12', { command: 'x' }))
+  assert.equal(await postHook(input, { env: { MS_LIVE_HOME: dir }, spawnServer: inProcess(dir, box, t) }), 'sent')
+  assert.ok(box.s, 'the post hook started the service')
+  await new Promise(r => setTimeout(r, 50))
+  assert.match(readFileSync(join(dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8'), /tu-12/)
 })
 
 test('a hook event reaches our own service on whatever port it won, and never the program on the first port', async t => {
