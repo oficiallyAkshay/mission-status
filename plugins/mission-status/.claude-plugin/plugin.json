@@ -1,1 +1,5 @@
+<<<<<<< HEAD
 { "name": "mission-status", "version": "0.26.2", "description": "A live progress pane for Claude Code sessions in the desktop app", "license": "MIT", "types": "./types/index.d.ts" }
+=======
+{ "name": "mission-status", "version": "0.27.0", "description": "A live progress pane for Claude Code sessions in the desktop app", "license": "MIT", "types": "./types/index.d.ts" }
+>>>>>>> 4becff0 (Goal row draws the Dashboard's counter, progress and board widgets under the goals, small ones two to a line)

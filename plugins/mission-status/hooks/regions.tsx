@@ -1,7 +1,7 @@
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderChildren } from 'claude-code'
 import type { Count, HypothesisState, Helper, Item, Panel, PrRecord, Runbook, RunbookStep } from '../types'
-import { type TableLine, NO_VALUE, boardTotal, change, counterChange, figure, measured, percentOf, progressTotal, tableLines, verdictOf } from './panels'
+import { type TableLine, boardTotal, boardWords, change, counterWords, figure, measured, percentOf, progressWords, tableLines, verdictOf } from './panels'
 import { type WatchRow, spark, trendWord } from './watches'
 import { stepsRailSvg, prIconSvg, checkIconSvg, branchIconSvg, commitIconSvg, badgeSvg, exitSvg, flowLineSvg, waitsLineSvg } from './bars'
 import { age, cap } from './model'
@@ -532,11 +532,6 @@ export function watchesTab(r: Region, c: StageState) {
 // The Dashboard tab: the panels in a grid, in the order they came. A counter and a status board take half the width, a
 // progress bar and a table all of it. Every figure comes from panels.ts; a color never stands without its mark or word.
 const VERDICT = { better: { color: 'success', mark: ' ✓' }, worse: { color: 'error', mark: ' ✕' } } as const
-const BOARD = {
-  up: { icon: 'passing', color: 'success', word: 'Up' },
-  degraded: { icon: 'running', color: 'warning', word: 'Degraded' },
-  down: { icon: 'failing', color: 'error', word: 'Down' },
-} as const
 const RAIL = 20
 export function dashboardTab(r: Region, panels: readonly Panel[]) {
   const { Box, B, tabRow } = r
@@ -574,23 +569,17 @@ function panelBody(r: Region, p: Panel): RenderChildren {
     hasSvg && svg(stepsRailSvg(Array.from({ length: RAIL }, (_, j) => (j < Math.floor((percentOf(n, m) / 100) * RAIL) ? ('done' as const) : ('next' as const)))), `${name}: ${percentOf(n, m)}%`, 6, k)
   const body = (): RenderChildren => {
     if (p.kind === 'counter') {
-      const moved = counterChange(p)
-      const verdict = verdictOf(p.better, moved)
+      const w = counterWords(p)
       return [
-        <Text key={`${key}-value`} size="heading" weight="semibold">{`${figure(p.value ?? null)}${p.of != null ? ` of ${figure(p.of)}` : ''}`}</Text>,
-        moved !== null && B.Caption({ key: `${key}-change`, color: verdict === null ? undefined : VERDICT[verdict].color, children: `${change(moved)} from ${figure(p.prev ?? null)}${verdict === null ? '' : `, ${verdict}`}` }),
+        <Text key={`${key}-value`} size="heading" weight="semibold">{w.value}</Text>,
+        w.change !== null && B.Caption({ key: `${key}-change`, color: w.verdict === null ? undefined : VERDICT[w.verdict].color, children: w.change }),
       ]
     }
-    if (p.kind === 'progress') {
-      const parts = p.parts ?? []
-      const total = progressTotal(p)
-      const done = (n: number | null, m: number) => (n === null ? `${NO_VALUE} of ${figure(m)}` : `${figure(n)} of ${figure(m)} · ${percentOf(n, m)}%`)
-      return [
-        ...parts.flatMap((x, k) => [line(x.name, B.Caption({ children: done(x.n, x.m) }), `${key}-part-${k}`), rail(x.n ?? 0, x.m, x.name, `${key}-rail-${k}`)]),
-        // One part is its own total.
-        ...(parts.length > 1 ? [line('Total', B.Caption({ weight: 'semibold', children: done(total.n, total.m) }), `${key}-total`), rail(total.n, total.m, 'Total', `${key}-rail-total`)] : []),
-      ]
-    }
+    if (p.kind === 'progress')
+      return progressWords(p).flatMap((x, k) => {
+        const k2 = x.isTotal ? `${key}-total` : `${key}-part-${k}`
+        return [line(x.name, B.Caption({ weight: x.isTotal ? 'semibold' : undefined, children: x.text }), k2), rail(x.n, x.m, x.name, x.isTotal ? `${key}-rail-total` : `${key}-rail-${k}`)]
+      })
     if (p.kind === 'table') {
       const columns = p.columns ?? []
       const derived = p.derived ?? null
@@ -609,13 +598,10 @@ function panelBody(r: Region, p: Panel): RenderChildren {
         rows.length > 1 && row(total, `${key}-total`, true),
       ]
     }
-    const things = p.things ?? []
     return [
-      ...things.map((x, k) => {
-        const st = x.state === null ? null : BOARD[x.state]
-        const word = st?.word ?? 'Not measured'
-        return line(x.name, B.Caption({ color: st?.color, children: word }), `${key}-thing-${k}`, <Box key={`${key}-icon-${k}`} flexShrink={0}>{svg(checkIconSvg(st?.icon ?? 'none'), word, 12, `${key}-svg-${k}`, undefined, 12)}</Box>)
-      }),
+      ...boardWords(p).map((x, k) =>
+        line(x.name, B.Caption({ color: x.color, children: x.word }), `${key}-thing-${k}`, <Box key={`${key}-icon-${k}`} flexShrink={0}>{svg(checkIconSvg(x.icon), x.word, 12, `${key}-svg-${k}`, undefined, 12)}</Box>),
+      ),
       boardTotal(p) !== '' && B.Caption({ key: `${key}-total`, weight: 'semibold', children: boardTotal(p) }),
     ]
   }

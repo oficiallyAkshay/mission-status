@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { ACT_KEEP_MS, ACTOR_S, GOALS_TOOL, ageText, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
+import { ACT_KEEP_MS, ACTOR_S, GOALS_TOOL, ageText, rowWidgetLines, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
 import { checkGoals, goalEta, mergeGoals } from '../hooks/model'
+import { mergePanels } from '../hooks/panels'
 import type { Goal } from '../types'
 
 // The goal row above the chat box: its counts, its ETA from the pace of closes, and its live line.
@@ -129,4 +130,48 @@ test('goal-row-tool-takes-panels-with-no-pane-started', async ($, on) => {
   expect(panels.value.length).toBe(12)
   expect(JSON.stringify(await call({ panels: [{ id: 'late', kind: 'counter', value: 1 }] }))).toMatch(/at most 12 panels/)
   expect(JSON.stringify(await call({}))).toMatch(/send goals, panels or both/)
+})
+
+test('goal-row-draws-counter-progress-and-board-widgets-with-the-dashboard-figures', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const call = (args: Record<string, unknown>) => $.tool.call({ tool: GOALS_TOOL, ...args } as never)
+  await call({
+    goals: [{ name: 'Files Moved', left: 5, of: 9 }],
+    panels: [
+      { id: 'files', kind: 'counter', title: 'Files Left', value: 9, better: 'lower' },
+      { id: 'build', kind: 'progress', title: 'Build', parts: [{ name: 'Pages', n: 3, m: 4 }, { name: 'Images', n: 1, m: 4 }] },
+      { id: 'hosts', kind: 'board', title: 'Hosts', things: [{ name: 'Web', state: 'up' }, { name: 'Queue', state: 'down' }] },
+      { id: 'cost', kind: 'table', title: 'Cost', columns: ['Before'], rows: [{ name: 'A', values: [1] }] },
+    ],
+  })
+  await call({ panels: [{ id: 'files', value: 4 }] })
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 80 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  // Under the goals: each widget's title and the Dashboard's own figures.
+  for (const want of ['Files Moved', 'Files Left', '4', '-5 from 9, better', 'Build', 'Pages', '3 of 4 · 75%', 'Images', '1 of 4 · 25%', 'Total', '4 of 8 · 50%', 'Hosts', 'Web', 'Up', 'Queue', 'Down', '1 up · 1 down'])
+    expect(texts.includes(want)).toBe(true)
+  // A table stays on the Dashboard tab.
+  expect(texts.includes('Cost')).toBe(false)
+  // The meters and icons carry what they show.
+  const alts = ((await ui.findAll({ type: 'Svg' })) as { props?: { alt?: string } }[]).map(x => x.props?.alt ?? '')
+  expect(alts.includes('Pages: 3 of 4 · 75%')).toBe(true)
+  expect(alts.includes('Down')).toBe(true)
+})
+
+test('goal-row-pairs-small-widgets-two-to-a-line', () => {
+  const { panels } = mergePanels([], [
+    { id: 'a', kind: 'counter', value: 1 },
+    { id: 'b', kind: 'board', things: [{ name: 'Web', state: 'up' }] },
+    { id: 'c', kind: 'counter', value: 2 },
+    { id: 'd', kind: 'progress', parts: [{ name: 'P', n: 1, m: 2 }] },
+    { id: 'e', kind: 'counter', value: 3 },
+    { id: 'f', kind: 'table', columns: ['X'], rows: [{ name: 'R', values: [1] }] },
+    { id: 'g', kind: 'counter', value: 4 },
+  ])
+  expect(rowWidgetLines(panels).map(l => l.map(p => p.id).join(''))).toEqual(['ab', 'c', 'd', 'eg'])
 })

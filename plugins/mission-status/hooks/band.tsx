@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderChildren } from 'claude-code'
-import { GOAL_METER_W, LIVE_H, goalMeterSvg, liveWordSvg, liveWordWidth } from './bars'
+import { GOAL_METER_W, LIVE_H, checkIconSvg, goalMeterSvg, liveWordSvg, liveWordWidth } from './bars'
 import { argsOf, checkGoals, goalEta, mergeGoals, refusalOf } from './model'
-import { mergePanels } from './panels'
+import { boardTotal, boardWords, counterWords, mergePanels, progressWords } from './panels'
 import { PANELS_PROPERTY } from './update-schema'
 import type { Goal, GoalAct, Panel } from '../types'
 
@@ -53,6 +53,21 @@ export function goalLineOf(g: Goal, at: number): GoalLine {
   if (eta === null) return { name: g.name, about: g.about ?? null, count, eta: '–', state: 'unknown', done, of: g.of, active }
   const day = at > 0 && dayOf(eta) !== dayOf(at) ? `${eta - at < 7 * DAY_MS ? weekday(eta) : new Date(eta).toLocaleDateString()} ` : ''
   return { name: g.name, about: g.about ?? null, count, eta: `${day}${clock(eta)}`, state: 'open', done, of: g.of, active }
+}
+
+// The Dashboard widgets the row draws under the goals, in the order they came: a counter and a status board are small
+// and go two to a line, a progress widget takes a line of its own. A table stays on the Dashboard tab.
+export const ROW_KINDS: readonly Panel['kind'][] = ['counter', 'progress', 'board']
+export function rowWidgetLines(panels: readonly Panel[]): Panel[][] {
+  const lines: Panel[][] = []
+  for (const p of panels) {
+    if (!ROW_KINDS.includes(p.kind)) continue
+    const last = lines[lines.length - 1]
+    const small = p.kind !== 'progress'
+    if (small && last !== undefined && last.length === 1 && (last[0] as Panel).kind !== 'progress') last.push(p)
+    else lines.push([p])
+  }
+  return lines
 }
 
 // The goal the live line sits under: each goal the agent marked active, else the first goal with items left.
@@ -270,6 +285,7 @@ export function registerBand(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const goals = await read($, goalsAtom)
     if (e.props.hasSurvey || goals.length === 0) return next(e)
+    const widgetLines = rowWidgetLines(await read($, panelsAtom))
     const at = Math.max(await read($, now), Date.now())
     const lines = goals.map(g => goalLineOf(g, at))
     const live = liveGoals(goals)
@@ -299,6 +315,51 @@ export function registerBand(on: On): void {
         <Box width={ETA_COLUMNS} justifyContent="flex-end">{eta}</Box>
       </Box>
     )
+    // One widget: its title, then its figures in the Dashboard tab's own words (panels.ts).
+    const widget = (p: Panel, width: string) => {
+      const key = `row-panel-${p.id}`
+      const figures = (): RenderChildren => {
+        if (p.kind === 'counter') {
+          const w = counterWords(p)
+          return [
+            <Text key={`${key}-value`} weight="semibold" tabular>{w.value}</Text>,
+            w.change === null ? null : (
+              <Text key={`${key}-change`} size="caption" color={w.verdict === 'better' ? 'success' : w.verdict === 'worse' ? 'error' : 'subtle'} tabular>{w.change}</Text>
+            ),
+          ]
+        }
+        if (p.kind === 'progress')
+          return progressWords(p).map((x, k) => (
+            <Box key={`${key}-part-${k}`} flexDirection="row" alignItems="center" columnGap={2}>
+              <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Text size="caption" wrap="truncate-end" weight={x.isTotal ? 'semibold' : undefined}>{x.name}</Text>
+              </Box>
+              {Svg !== null && hasMeter ? <Svg source={goalMeterSvg(x.n, x.m)} alt={`${x.name}: ${x.text}`} width={GOAL_METER_W} height={6} /> : null}
+              <Text size="caption" tabular weight={x.isTotal ? 'semibold' : undefined}>{x.text}</Text>
+            </Box>
+          ))
+        return [
+          ...boardWords(p).map((x, k) => (
+            <Box key={`${key}-thing-${k}`} flexDirection="row" alignItems="center" columnGap={1}>
+              {Svg !== null ? <Svg source={checkIconSvg(x.icon)} alt={x.word} width={12} height={12} /> : null}
+              <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Text size="caption" wrap="truncate-end">{x.name}</Text>
+              </Box>
+              <Text size="caption" color={x.color ?? 'subtle'}>{x.word}</Text>
+            </Box>
+          )),
+          boardTotal(p) === '' ? null : (
+            <Text key={`${key}-total`} size="caption" color="subtle">{boardTotal(p)}</Text>
+          ),
+        ]
+      }
+      return (
+        <Box key={key} width={width} flexShrink={1} minWidth={0} flexDirection="column">
+          <Text size="caption" color="subtle" weight="medium" wrap="truncate-end">{p.title}</Text>
+          {figures()}
+        </Box>
+      )
+    }
     const head = (text: string) => (
       <Text size="caption" color="subtle" weight="medium">
         {text}
@@ -340,6 +401,11 @@ export function registerBand(on: On): void {
                 </Text>
               </Box>
             ) : null}
+          </Box>
+        ))}
+        {widgetLines.map(line => (
+          <Box key={`row-panels-${line.map(p => p.id).join('-')}`} flexDirection="row" columnGap={2} alignItems="flex-start">
+            {line.map(p => widget(p, line.length === 2 || p.kind !== 'progress' ? '48%' : '100%'))}
           </Box>
         ))}
         <Box justifyContent="flex-end">
