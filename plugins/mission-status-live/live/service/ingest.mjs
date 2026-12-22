@@ -5,6 +5,9 @@ const SECRET_KEY = /token|secret|password|passwd|api[_-]?key|authorization|cooki
 const SECRET_TEXT = /\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|gh[ousr]_[A-Za-z0-9]{8,}|xox[a-z]-[A-Za-z0-9-]{8,}|AKIA[A-Z0-9]{12,})|[A-Za-z0-9+/_-]{33,}={0,2}/g
 export const INPUT_LIMIT = 16 * 1024
 export const OUTPUT_LIMIT = 4 * 1024
+// The most one stored event takes: past it each text field is cut, so one event never fills a session's log.
+export const EVENT_LIMIT = 32 * 1024
+const FIELD_LIMIT = 1024
 
 // A long run counts as a key only with digits and letters both, and with no path separator unless it is base64
 // padded: a long path or a long word stays.
@@ -84,4 +87,13 @@ export function checkEvent(e, now = Date.now()) {
   if (e.output !== undefined) event.output = cut(redact(e.output), OUTPUT_LIMIT)
   if (typeof e.ref === 'string') event.ref = e.ref
   return event
+}
+
+// An event within EVENT_LIMIT bytes of JSON: an event past it keeps its kind, time and ids, with each text cut.
+export function capEvent(e) {
+  if (Buffer.byteLength(JSON.stringify(e)) <= EVENT_LIMIT) return e
+  const out = { ...e }
+  for (const k of ['cwd', 'transcript', 'source', 'tool', 'ref']) if (typeof out[k] === 'string') out[k] = cut(out[k], FIELD_LIMIT)
+  for (const k of ['input', 'output']) if (out[k] !== undefined) out[k] = cut(out[k], EVENT_LIMIT / 4)
+  return out
 }

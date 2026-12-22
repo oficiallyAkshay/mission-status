@@ -4,7 +4,7 @@
 
 import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { stripTypeScriptTypes } from 'node:module'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url'
 import { PORT_FIRST, PORT_LAST } from '../protocol/api.ts'
 import { TABS } from '../protocol/view.ts'
 import { applyResult, dataUpdates, openSurface } from '../page/glue.mjs'
-import { checkEvent, fromClaude, redact } from './ingest.mjs'
+import { capEvent, checkEvent, fromClaude, redact } from './ingest.mjs'
 import { emptyView, fold } from './view.mjs'
-import { ensureDir, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
+import { ensureDir, KEEP_MS, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
 import { addPrs, listPrs, prsNote, READ_MS, readPrs } from '../tabs/prs/prs.mjs'
 import { CHUNK, readWatches } from '../tabs/watches/watches.mjs'
 import { copyVersion, updateLine } from '../port/update.mjs'
@@ -44,6 +44,8 @@ const TAIL_BYTES = 6000
 const KEEP_PENDING = 200
 const TYPES = { '.mjs': 'text/javascript', '.ts': 'text/javascript', '.css': 'text/css' }
 const BODY_LIMIT = 1024 * 1024
+// The most one session's events.jsonl holds; past it the file is cut to its newest half, at a line start.
+export const FILE_LIMIT = 4 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/
 
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
@@ -63,6 +65,19 @@ export function readFrom(path, offset) {
   } catch { return null } finally { if (fd !== undefined) closeSync(fd) }
 }
 
+// The whole lines of a file's last `bytes` bytes; '' when it cannot be read.
+function tailLines(path, bytes) {
+  let fd
+  try {
+    fd = openSync(path, 'r')
+    const size = fstatSync(fd).size
+    const buf = Buffer.alloc(Math.min(size, bytes))
+    readSync(fd, buf, 0, buf.length, size - buf.length)
+    const text = buf.toString('utf8')
+    return buf.length === size ? text : text.slice(text.indexOf('\n') + 1)
+  } catch { return '' } finally { if (fd !== undefined) closeSync(fd) }
+}
+
 // The last bytes of a transcript, redacted; null when it cannot be read.
 function tailOf(path) {
   if (!path) return null
@@ -80,7 +95,7 @@ const cookieOf = req => /(?:^|;\s*)ms=([0-9a-f]{64})/.exec(req.headers.cookie ??
 
 // Starts the service. Returns null when another live instance holds the lock. Options are for tests; `writer` is the
 // CLI options of the writer runs (live/writer/runner.mjs), a stub CLI in tests.
-export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, branch = branchRun, version = VERSION, tickMs = TICK_MS, writer = {} } = {}) {
+export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT_LAST], now = Date.now, log = () => {}, gh = ghRun, branch = branchRun, version = VERSION, tickMs = TICK_MS, writer = {}, fileLimit = FILE_LIMIT } = {}) {
   ensureDir(dir)
   const lock = takeLock(dir)
   if (!lock) return null
@@ -93,44 +108,80 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   const sessions = new Map() // session id → { app, view, cwd, title, clients:Set, keys:Set, cookies:Set }
   const write = line => { try { appendFileSync(join(dir, 'logs', `${new Date(now()).toISOString().slice(0, 10)}.log`), `${new Date(now()).toISOString()} ${line}\n`) } catch {} }
 
+  // The session folders on disk, by session id. A folder's log is read only when its page first opens or its next
+  // event arrives, so a large store never holds up the start.
+  const onDisk = new Map()
+  for (const name of readdirSync(join(dir, 'sessions'))) {
+    const m = /^([a-z]+)-(.+)$/.exec(name)
+    if (m) onDisk.set(m[2], { app: m[1], name })
+  }
+
   function sessionFor(id, app = 'claude', at = now()) {
     let s = sessions.get(id)
     if (!s) {
+      const disk = onDisk.get(id)
       const writers = Object.fromEntries(WRITERS.map(kind => [kind, { pending: [], writing: false, held: false, wroteAt: 0 }]))
-      s = { app, view: emptyView(app, at), cwd: null, transcript: null, offsets: new Map(), waits: new Map(), listAt: null, listFailed: false, reading: false, writers, clients: new Set(), keys: new Set(), cookies: new Set() }
+      s = { app: disk?.app ?? app, view: emptyView(disk?.app ?? app, at), cwd: null, transcript: null, bytes: 0, offsets: new Map(), waits: new Map(), listAt: null, listFailed: false, reading: false, writers, clients: new Set(), keys: new Set(), cookies: new Set() }
       sessions.set(id, s)
+      if (disk) load(s, disk.name)
     }
     return s
   }
 
-  // The logs on disk come back into views at start, so a restarted service shows what it had.
-  for (const name of readdirSync(join(dir, 'sessions'))) {
-    const m = /^([a-z]+)-(.+)$/.exec(name)
-    if (!m) continue
-    const text = readText(join(dir, 'sessions', name, 'events.jsonl')) ?? ''
-    for (const line of text.split('\n')) {
+  // A session's log on disk comes back into its view (its newest part when the file is past the cap), so a
+  // restarted service shows what it had; then the Timeline entries and Current results writers gave before the restart.
+  function load(s, name) {
+    const folder = join(dir, 'sessions', name)
+    try { s.bytes = statSync(join(folder, 'events.jsonl')).size } catch {}
+    let first = true
+    for (const line of tailLines(join(folder, 'events.jsonl'), fileLimit).split('\n')) {
       let e
       try { e = JSON.parse(line) } catch { continue }
-      const s = sessionFor(m[2], m[1], e.at)
+      if (first) { s.view = emptyView(s.app, e.at); first = false }
       s.view = fold(s.view, e)
       s.cwd = e.cwd ?? s.cwd
       s.transcript = e.transcript ?? s.transcript
     }
-    // The Timeline entries and the Current results writers gave before the restart.
-    const s = sessions.get(m[2])
-    for (const line of (readText(join(dir, 'sessions', name, 'timeline.jsonl')) ?? '').split('\n')) {
-      try { if (s) s.view = applyResult(s.view, { kind: 'timeline', append: [JSON.parse(line)] }) } catch {}
+    for (const line of (readText(join(folder, 'timeline.jsonl')) ?? '').split('\n')) {
+      try { s.view = applyResult(s.view, { kind: 'timeline', append: [JSON.parse(line)] }) } catch {}
     }
-    for (const line of (readText(join(dir, 'sessions', name, 'current.jsonl')) ?? '').split('\n')) {
-      try { if (s) s.view = applyResult(s.view, JSON.parse(line)) } catch {}
+    for (const line of (readText(join(folder, 'current.jsonl')) ?? '').split('\n')) {
+      try { s.view = applyResult(s.view, JSON.parse(line)) } catch {}
     }
   }
 
-  function ingest(e) {
+  // Appends one event to its session's log; a log past the cap keeps its newest half.
+  function store(s, folder, e) {
+    const line = `${JSON.stringify(e)}\n`
+    const path = join(folder, 'events.jsonl')
+    const size = Buffer.byteLength(line)
+    if (s.bytes + size > fileLimit) {
+      const kept = tailLines(path, Math.floor(fileLimit / 2)) + line
+      writeFileSync(path, kept, { mode: 0o600 })
+      s.bytes = Buffer.byteLength(kept)
+    } else {
+      appendFileSync(path, line, { mode: 0o600 })
+      s.bytes += size
+    }
+  }
+
+  // The hourly keep: folders untouched for 7 days go from disk, and a session with no page open and no event for
+  // 7 days goes from memory.
+  function pruneAll() {
+    prune(dir, now())
+    for (const [id, disk] of onDisk) if (!existsSync(join(dir, 'sessions', disk.name))) onDisk.delete(id)
+    for (const [id, s] of sessions) {
+      if (s.clients.size === 0 && !Object.values(s.writers).some(w => w.writing) && !s.reading && now() - s.view.session.lastEventAt > KEEP_MS) sessions.delete(id)
+    }
+  }
+
+  function ingest(raw) {
+    const e = capEvent(raw)
     const s = sessionFor(e.session, e.app, e.at)
     const folder = join(dir, 'sessions', `${e.app}-${e.session}`)
     mkdirSync(folder, { recursive: true, mode: 0o700 })
-    appendFileSync(join(folder, 'events.jsonl'), `${JSON.stringify(e)}\n`, { mode: 0o600 })
+    onDisk.set(e.session, { app: e.app, name: `${e.app}-${e.session}` })
+    store(s, folder, e)
     const before = s.view
     s.view = fold(before, e)
     s.cwd = e.cwd ?? s.cwd
@@ -366,7 +417,7 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   if (!port) { lock.release(); throw new Error(`no free port from ${ports[0]} to ${ports[1]}`) }
   writeFileSync(join(dir, 'port'), String(port), { mode: 0o600 })
   writeFileSync(join(dir, 'pid'), String(process.pid), { mode: 0o600 })
-  const pruner = setInterval(() => prune(dir, now()), 3600_000)
+  const pruner = setInterval(pruneAll, 3600_000)
   pruner.unref()
   const ticker = setInterval(tick, tickMs)
   ticker.unref()
