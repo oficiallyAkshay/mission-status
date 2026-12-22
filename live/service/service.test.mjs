@@ -275,6 +275,11 @@ test("a turn end with a page open runs the Current writer once, and its new card
   await new Promise(r => setTimeout(r, 300))
   assert.equal(runs('current'), 1)
   assert.deepEqual(page.messages.slice(opened).filter(x => !x.updateDataModel), [], 'the page got more than data')
+  // The card is kept: a restarted service shows it.
+  await s.stop()
+  const again = await startService({ dir: s.dir, ports: [0, 0], tickMs: 60_000 })
+  t.after(() => again.stop())
+  assert.equal(again.sessions.get('sess-1').view.outcomes['tests-pass']?.title, 'The test suite passes')
 })
 
 test('an app with no writer command runs no writer and logs no error at its turn ends', async t => {

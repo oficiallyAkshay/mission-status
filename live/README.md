@@ -26,8 +26,8 @@ The service runs two writers for a session with a page open, and no others:
 - Timeline: at each turn end, and at most once in 2 minutes while events arrive. It appends entries with their verbs
   and keeps them in the session's `timeline.jsonl`, so a restart shows them.
 - Current: at each turn end, and at most once in 2 minutes while a turn is open. Its new and changed outcomes go into
-  Current, and the outcomes it closes move to `closed`. Its cards are not kept on disk: after a restart the next run
-  writes them again.
+  Current, and the outcomes it closes move to `closed`. It keeps each result in the session's `current.jsonl`, so a
+  restart shows its cards.
 
 Each run gets the events since the last run of its kind, and its answer is checked before it reaches the view. One run
 of each kind per session at a time; a trigger while one runs waits for the next run. A writer uses the app's own CLI
