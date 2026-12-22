@@ -42,6 +42,28 @@ function table(props, cls) {
   ])
 }
 
+// The one rule for a card with columns: a column a writer adds is never lost. LiveTable and CellGrid draw every
+// column, and Chart draws one column of numbers; a card with columns of any other shape draws as a LiveTable.
+function drawsColumns(o) {
+  const cols = list(o.columns)
+  if (cols.length === 0 || o.shape === 'LiveTable' || o.shape === 'CellGrid') return true
+  return o.shape === 'Chart' && cols.length === 1 && list(o.rows).every(r => Number.isFinite(r.cells?.[cols[0].id]))
+}
+
+// The card as a table: the row's label first (with its status mark), then the writer's columns, then the notes when
+// a row has one. A sub-row follows its parent as a row of its own.
+function asTable(o) {
+  const flat = rs => list(rs).flatMap(r => [r, ...flat(r.children)])
+  const rows = flat(o.rows)
+  const has = id => list(o.columns).some(c => c.id === id)
+  const columns = [
+    ...(has('label') ? [] : [{ id: 'label', label: 'Name' }]),
+    ...list(o.columns),
+    ...(!has('note') && rows.some(r => r.note) ? [{ id: 'note', label: 'Note' }] : []),
+  ]
+  return { ...o, columns, rows: rows.map(r => (r.note && !has('note') ? { ...r, cells: { ...r.cells, note: r.note } } : r)) }
+}
+
 const container = cls => (p, kit) => n('div', cls, kit.children())
 
 const DEFAULTS = {
@@ -92,7 +114,8 @@ const DEFAULTS = {
   // A running outcome's timer ticks from when it opened.
   Outcome: (p, kit, scope) => {
     const shape = scope?.shape
-    const body = typeof shape === 'string' ? kit.part(shape, scope) : shape && typeof shape === 'object' ? kit.template(text(shape.template), scope) : null
+    const body = typeof shape !== 'string' ? (shape && typeof shape === 'object' ? kit.template(text(shape.template), scope) : null)
+      : drawsColumns(scope) ? kit.part(shape, scope) : kit.part('LiveTable', asTable(scope))
     return n('section', 'ms-card ms-stage', [
       n('header', 'ms-head', [statusIcon(scope?.status), n('h3', 'ms-title', [text(scope?.title)]), scope?.status === 'running' ? timer(scope.openedAt) : null]),
       scope?.gate ? n('p', 'ms-gate', [text(scope.gate)]) : null,
