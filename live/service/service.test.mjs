@@ -9,7 +9,7 @@ import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PORT_FIRST } from '../protocol/api.ts'
-import { cut, fromClaude, INPUT_LIMIT, redact } from './ingest.mjs'
+import { cut, EVENT_LIMIT, fromClaude, INPUT_LIMIT, redact } from './ingest.mjs'
 import { startService } from './server.mjs'
 import { postHook, startHook } from './start.mjs'
 import { KEEP_MS, prune } from './state.mjs'
@@ -253,10 +253,12 @@ test("the service runs the Timeline writer on a watched session's events and app
   assert.ok(timeline().every((e, i, all) => i === 0 || all[i - 1].at <= e.at), 'entries keep the order of their events')
   assert.ok(runs() >= 1)
   await page.until(m => m.some(x => x.updateDataModel?.path === '/timeline' && x.updateDataModel.value.length === 5))
-  // The entries are kept: a restarted service shows them.
+  // The entries are kept: a restarted service shows them once the page opens again.
   await s.stop()
   const again = await startService({ dir: s.dir, ports: [0, 0], tickMs: 60_000 })
   t.after(() => again.stop())
+  assert.equal(again.sessions.has('sess-1'), false, 'a session log is read only when it is needed')
+  await openPage(again, 'sess-1')
   assert.deepEqual(again.sessions.get('sess-1').view.timeline, timeline())
 })
 
@@ -275,10 +277,11 @@ test("a turn end with a page open runs the Current writer once, and its new card
   await new Promise(r => setTimeout(r, 300))
   assert.equal(runs('current'), 1)
   assert.deepEqual(page.messages.slice(opened).filter(x => !x.updateDataModel), [], 'the page got more than data')
-  // The card is kept: a restarted service shows it.
+  // The card is kept: a restarted service shows it once the page opens again.
   await s.stop()
   const again = await startService({ dir: s.dir, ports: [0, 0], tickMs: 60_000 })
   t.after(() => again.stop())
+  await openPage(again, 'sess-1')
   assert.equal(again.sessions.get('sess-1').view.outcomes['tests-pass']?.title, 'The test suite passes')
 })
 
@@ -348,6 +351,66 @@ test('session logs, service logs and flags are kept 7 days after their last chan
     assert.equal(prune(dir), 2)
     assert.deepEqual(readdirSync(join(dir, 'sessions')), ['claude-new'])
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a session with no page open and no event for 7 days leaves the service memory at the hourly prune', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  let clock = Date.now()
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const s = await startService({ dir, ports: [0, 0], now: () => clock, tickMs: 100 * 3600_000 })
+  t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'idle-1', cwd: '/w', transcript_path: '/t/idle-1.jsonl' })
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'kept-1', cwd: '/w', transcript_path: '/t/kept-1.jsonl' })
+  await new Promise(r => setImmediate(r))
+  assert.ok(s.sessions.has('idle-1') && s.sessions.has('kept-1'))
+  clock += KEEP_MS - 3600_000
+  await hook(s, { hook_event_name: 'Stop', session_id: 'kept-1', cwd: '/w', transcript_path: '/t/kept-1.jsonl' })
+  clock += 2 * 3600_000
+  t.mock.timers.tick(3600_000)
+  assert.equal(s.sessions.has('idle-1'), false, 'a session idle past the keep stays in memory')
+  assert.ok(s.sessions.has('kept-1'), 'a session with a recent event is kept')
+})
+
+test('a session file past the cap is cut to its newest part, an event past its own cap is cut, and the view still draws the newest events', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  const fileLimit = 20_000
+  let s = await startService({ dir, ports: [0, 0], fileLimit })
+  t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
+  for (let i = 0; i < 60; i++) await hook(s, pre(`tu-${i}`, { command: 'x'.repeat(900), description: `Step ${i}` }))
+  const file = join(dir, 'sessions', 'claude-sess-1', 'events.jsonl')
+  await new Promise(r => setTimeout(r, 20))
+  const size = statSync(file).size
+  assert.ok(size <= fileLimit, `file is ${size} bytes`)
+  const lines = readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+  assert.equal(lines.at(-1).ref, 'tu-59', 'the newest event is kept')
+  assert.ok(lines[0].ref !== 'tu-0', 'the oldest events are cut')
+  await call(s.port, '/v1/event', { method: 'POST', headers: { 'x-ms-token': s.token }, body: JSON.stringify({ v: 1, app: 'claude', session: 'big-1', kind: 'notify', source: 'y'.repeat(200_000) }) })
+  await new Promise(r => setTimeout(r, 20))
+  assert.ok(statSync(join(dir, 'sessions', 'claude-big-1', 'events.jsonl')).size <= EVENT_LIMIT, 'one event is cut to its cap')
+  await s.stop()
+  s = await startService({ dir, ports: [0, 0], fileLimit })
+  const { cookie } = await openPage(s, 'sess-1')
+  const page = stream(s, 'sess-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => JSON.stringify(m).includes('Bash: Step 59'))
+})
+
+test('a service on a store with large session files answers its signature within 2 seconds', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const line = i => JSON.stringify({ v: 1, app: 'claude', session: 'huge', kind: 'tool.pre', at: i, cwd: '/w', transcript: null, source: 'PreToolUse', tool: 'Bash', ref: `r-${i}`, input: { command: 'z'.repeat(400), description: `Step ${i}` } })
+  const text = `${Array.from({ length: 100_000 }, (_, i) => line(i)).join('\n')}\n`
+  for (let n = 0; n < 10; n++) {
+    mkdirSync(join(dir, 'sessions', `claude-huge-${n}`), { recursive: true })
+    writeFileSync(join(dir, 'sessions', `claude-huge-${n}`, 'events.jsonl'), text)
+  }
+  const started = Date.now()
+  const s = await startService({ dir, ports: [0, 0] })
+  t.after(() => s.stop())
+  const sig = JSON.parse((await call(s.port, '/.well-known/mission-status')).text)
+  const ms = Date.now() - started
+  assert.equal(sig.name, 'mission-status-live')
+  assert.ok(ms < 2000, `signature answered after ${ms} ms`)
 })
 
 test('Claude hook payloads map to the shared event kinds', () => {
