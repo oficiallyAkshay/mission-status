@@ -46,21 +46,20 @@ export function dataUpdates(session, tab, before, after) {
     .map(k => ({ version, updateDataModel: { surfaceId: id, path: `/${k}`, value: after[k] } }))
 }
 
-// A checked writer result applied to the view; returns a new view.
-export function applyResult(view, result) {
+// A checked writer result applied to the view at a time; returns a new view.
+export function applyResult(view, result, at = Date.now()) {
   const next = { ...view }
   if (result.kind === 'current') {
     const outcomes = { ...view.outcomes }
     for (const o of result.outcomes) outcomes[o.id] = o
-    const closedAt = Date.now()
     const closed = [...view.closed]
     for (const id of result.closed) {
-      if (outcomes[id]) closed.push({ id, title: outcomes[id].title, closedAt })
+      if (outcomes[id]) closed.push({ id, title: outcomes[id].title, closedAt: at })
       delete outcomes[id]
     }
     next.outcomes = outcomes
     next.closed = closed
-    return closeFinished(next, closedAt)
+    return closeFinished(next, at)
   } else if (result.kind === 'timeline') {
     next.timeline = appendEntries(view.timeline, result.append)
   }
