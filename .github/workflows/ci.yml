@@ -81,6 +81,12 @@ jobs:
       - name: repository tests
         run: node --test tests/site.test.mjs tests/docs.test.mjs tests/one-copy.test.mjs tests/ci.test.mjs
 
+      # Refuses a key, contact detail, message export, notes file, database or old
+      # history in the new commits of a pull request or push. General rules only:
+      # it takes no private list, hash or settings file. It adds no job.
+      - name: spillproof
+        uses: oficiallyAkshay/spillproof@f111f517e6447d79d2fe1494180a2c7cb52fae0e # v0.2.0
+
       - name: secrets scan
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
