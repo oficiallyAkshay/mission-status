@@ -26,10 +26,12 @@ Every writer runs the app's own CLI with `MS_LIVE_WRITER=1`. Every hook calls `i
 The service runs two writers for a session with a page open, and no others:
 
 - Timeline: at each turn end, and at most once in 2 minutes while events arrive. It appends entries with their verbs
-  and keeps them in the session's `timeline.jsonl`, so a restart shows them.
+  and keeps them in the session's `timeline.jsonl`, so a restart shows them. That file is cut to its newest half past
+  4 MB, like `events.jsonl`, and the view keeps the newest 500 entries.
 - Current: at each turn end, and at most once in 2 minutes while a turn is open. Its new and changed outcomes go into
-  Current, and the outcomes it closes move to `closed`. It keeps each result in the session's `current.jsonl`, so a
-  restart shows its cards.
+  Current, and the outcomes it closes move to `closed`. It keeps the folded state (outcomes and closed, with each
+  closed time) as one file, `current.json`, that each run rewrites, so a restart shows its cards as they were. The view
+  keeps the newest 200 closed cards.
 
 Each run gets the events since the last run of its kind, and its answer is checked before it reaches the view. One run
 of each kind per session at a time; a trigger while one runs waits for the next run. A writer uses the app's own CLI
