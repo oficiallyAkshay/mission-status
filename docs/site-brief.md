@@ -1,6 +1,6 @@
 # Site brief
 
-The build brief for the mission-status site (Hastkala, page-skeletons section 8 with 8a for a landing page).
+The build brief for the mission-status site.
 
 |---|---|
 | Job of the page | Show, in one look, that you can know where your agent stands without reading through its work. |
@@ -12,7 +12,7 @@ The build brief for the mission-status site (Hastkala, page-skeletons section 8 
 | Skeleton | Product first: a full-width headline, one row of mission tabs, and under it a large Claude window that bleeds off the left and the bottom, with the pane fully visible. |
 | Sections below the hero | Without it and with it, side by side (live counts); any mission and any shape (the agent adds a stage); a diagonal texture of real pane renders across templates and stages; the repository numbers (stars and forks from GitHub, clones and views from the clonometer files); footer with the build and security badges. |
 | Owned motif | The pane itself: the stage track, the stage cards and the "Done when" gate lines, drawn by the plugin's own `bars.ts`. |
-| Palette | Warm paper and ink for the page; the pane keeps its own dark look; one accent, the pane's purple `#8B7CF6`; green only for done. The site studio's no-purple check is skipped on purpose: Hastkala SX07 takes the product's own colour. |
+| Palette | Warm paper and ink for the page; the pane keeps its own dark look; one accent, the pane's purple `#8B7CF6`; green only for done. The no-purple check is skipped on purpose: the product's own colour is used. |
 | Type | The system sans (San Francisco on a Mac), one family, 800 for the headline. One web font: the wordmark loads Roboto Mono 700 from Google Fonts. |
 | Proof | The demo runs the real drawing code. |
 | Not on the page | Pricing, sign-up, testimonials, "we". The footer keeps the build and security badges (owner, 2026-11-25). |

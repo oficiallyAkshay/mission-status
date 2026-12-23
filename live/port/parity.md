@@ -11,7 +11,7 @@ unless the pane's own update call carries it, which the live view reads as a hin
 
 | Area | The pane | The live view | Owner | Status | Test |
 |---|---|---|---|---|---|
-| PRs | Lists each pull request the session made: the output of `gh pr create` or a Marga job names its address | The same rule, from the session's tool calls | WS5 | met | prs: a call that makes pull requests adds each address it names |
+| PRs | Lists each pull request the session made: the output of `gh pr create` or a helper job names its address | The same rule, from the session's tool calls | WS5 | met | prs: a call that makes pull requests adds each address it names |
 | PRs | Newest first; the newest 30 kept | The same | WS5 | met | prs: newest first, and the newest 30 kept |
 | PRs | "This session has made no pull request yet." | The same line | WS5 | met | prs: the empty and stale notes |
 | PRs | "GitHub not read since …: these may be out of date" | "GitHub not read: these may be out of date." (no age: an age would need a send each minute, fixed rule 2) | WS5 | met | prs: the empty and stale notes |
