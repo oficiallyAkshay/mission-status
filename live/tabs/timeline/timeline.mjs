@@ -9,8 +9,11 @@ export const COMPONENTS = [
 ]
 
 const VERB_SET = new Set(VERBS)
+// The most entries the timeline keeps: the newest.
+export const TIMELINE_KEEP = 500
 
-// The timeline after a writer's append; the new entries go after the old ones, in time order.
+// The timeline after a writer's append; the new entries go after the old ones, in time order, and only the newest
+// TIMELINE_KEEP stay.
 export function appendEntries(timeline, append) {
   const seen = new Set(timeline.map(e => e.id))
   const fresh = []
@@ -19,5 +22,5 @@ export function appendEntries(timeline, append) {
     seen.add(e.id)
     fresh.push(e)
   }
-  return [...timeline, ...fresh.sort((a, b) => a.at - b.at)]
+  return [...timeline, ...fresh.sort((a, b) => a.at - b.at)].slice(-TIMELINE_KEEP)
 }
