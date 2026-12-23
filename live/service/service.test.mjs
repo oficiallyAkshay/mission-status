@@ -15,6 +15,8 @@ import { postHook, startHook } from './start.mjs'
 import { KEEP_MS, prune } from './state.mjs'
 import { failures, LIMIT_MS, measure, STEPS } from './latency.mjs'
 import { PARTS, TARGET } from './vendor.mjs'
+import { CLOSED_KEEP } from '../tabs/current/current.mjs'
+import { TIMELINE_KEEP } from '../tabs/timeline/timeline.mjs'
 
 const ROOT = new URL('../../', import.meta.url).pathname
 // Made-up keys, put together at run time so no key-shaped literal sits in the file.
@@ -225,12 +227,12 @@ const STUB_CLI = join(ROOT, 'live/service/fixtures/writer-cli.mjs')
 const until = async (ok, ms = 5000) => { for (const end = Date.now() + ms; !ok() && Date.now() < end;) await new Promise(r => setTimeout(r, 20)); assert.ok(ok(), `not seen in ${ms} ms`) }
 
 // A service whose writers run the stub CLI; `runs(kind)` counts the runs of one writer kind.
-async function writerService(t, stubEnv = {}) {
+async function writerService(t, stubEnv = {}, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
   const runLog = join(dir, 'runs.log')
   const env = { ...process.env, MS_LIVE_HOME: dir, STUB_RUN_LOG: runLog, ...stubEnv }
   delete env.MS_LIVE_WRITER
-  const s = await startService({ dir, ports: [0, 0], tickMs: 60_000, writer: { command: [process.execPath, STUB_CLI], env } })
+  const s = await startService({ dir, ports: [0, 0], tickMs: 60_000, writer: { command: [process.execPath, STUB_CLI], env }, ...options })
   t.after(async () => { await s?.stop(); rmSync(dir, { recursive: true, force: true }) })
   const runs = (kind = 'timeline') => (existsSync(runLog) ? readFileSync(runLog, 'utf8').split('\n').filter(k => k === kind).length : 0)
   return { s, runs }
@@ -287,6 +289,51 @@ test("a turn end with a page open runs the Current writer once, and its new card
   t.after(() => again.stop())
   await openPage(again, 'sess-1')
   assert.equal(again.sessions.get('sess-1').view.outcomes['tests-pass']?.title, 'The test suite passes')
+})
+
+const timelineEntry = i => ({ id: `e-${i}`, verb: 'Build', title: `Step ${i}`, at: i, tally: null, items: [] })
+
+test('a restart loads the kept Current state as it was, closed times too, and keeps only the newest Timeline entries and closed cards', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
+  let s = await startService({ dir, ports: [0, 0] })
+  t.after(async () => { await s.stop(); rmSync(dir, { recursive: true, force: true }) })
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'sess-9', cwd: '/w', transcript_path: '/t/sess-9.jsonl' })
+  await s.stop()
+  const folder = join(dir, 'sessions', 'claude-sess-9')
+  const card = { id: 'docs', title: 'Docs state only true lines', status: 'open', shape: 'Checklist', rows: [], source: null, gate: null, openedAt: 1, updatedAt: 1 }
+  const closed = Array.from({ length: CLOSED_KEEP + 50 }, (_, i) => ({ id: `c-${i}`, title: `Closed ${i}`, closedAt: 1000 + i }))
+  writeFileSync(join(folder, 'current.json'), JSON.stringify({ outcomes: { docs: card }, closed }))
+  writeFileSync(join(folder, 'timeline.jsonl'), Array.from({ length: TIMELINE_KEEP + 100 }, (_, i) => `${JSON.stringify(timelineEntry(i))}\n`).join(''))
+  s = await startService({ dir, ports: [0, 0] })
+  await openPage(s, 'sess-9')
+  const view = s.sessions.get('sess-9').view
+  assert.equal(view.outcomes.docs?.title, card.title)
+  assert.equal(view.closed.length, CLOSED_KEEP, 'closed keeps its newest cards')
+  assert.deepEqual(view.closed.at(-1), closed.at(-1), 'a closed card keeps its first closed time')
+  assert.equal(view.timeline.length, TIMELINE_KEEP, 'the timeline keeps its newest entries')
+  assert.equal(view.timeline.at(-1).id, `e-${TIMELINE_KEEP + 99}`)
+})
+
+test("a writer run rewrites the session's one Current file and keeps its Timeline file under the cap", async t => {
+  const fileLimit = 20_000
+  const { s } = await writerService(t, {}, { fileLimit })
+  await hook(s, { hook_event_name: 'SessionStart', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+  const folder = join(s.dir, 'sessions', 'claude-sess-1')
+  writeFileSync(join(folder, 'timeline.jsonl'), Array.from({ length: 300 }, (_, i) => `${JSON.stringify(timelineEntry(i))}\n`).join(''))
+  assert.ok(statSync(join(folder, 'timeline.jsonl')).size > fileLimit)
+  const { cookie } = await openPage(s, 'sess-1')
+  const page = stream(s, 'sess-1', cookie)
+  t.after(() => page.close())
+  await page.until(m => m.filter(x => x.createSurface).length === 5)
+  for (let i = 0; i < 2; i++) {
+    await hook(s, { hook_event_name: 'Stop', session_id: 'sess-1', cwd: '/w', transcript_path: '/t/sess-1.jsonl' })
+    await until(() => !Object.values(s.sessions.get('sess-1').writers).some(w => w.writing) && existsSync(join(folder, 'current.json')))
+  }
+  assert.ok(statSync(join(folder, 'timeline.jsonl')).size <= fileLimit, 'the timeline file is cut to its newest half')
+  const kept = JSON.parse(readFileSync(join(folder, 'current.json'), 'utf8'))
+  assert.equal(kept.outcomes['tests-pass']?.title, 'The test suite passes')
+  assert.ok(Array.isArray(kept.closed))
+  assert.equal(existsSync(join(folder, 'current.jsonl')), false, 'no appended Current log')
 })
 
 test('an app with no writer command runs no writer and logs no error at its turn ends', async t => {

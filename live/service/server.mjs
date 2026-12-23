@@ -12,8 +12,9 @@ import { fileURLToPath } from 'node:url'
 import { PORT_FIRST, PORT_LAST } from '../protocol/api.ts'
 import { TABS } from '../protocol/view.ts'
 import { applyResult, dataUpdates, openSurface } from '../page/glue.mjs'
+import { closeFinished, STAGE_ID } from '../tabs/current/current.mjs'
 import { capEvent, checkEvent, fromClaude, redact } from './ingest.mjs'
-import { emptyView, fold } from './view.mjs'
+import { ACTIVITY, emptyView, fold } from './view.mjs'
 import { ensureDir, KEEP_MS, loadToken, prune, readText, stateDir, takeLock } from './state.mjs'
 import { addPrs, listPrs, prsNote, READ_MS, readPrs } from '../tabs/prs/prs.mjs'
 import { CHUNK, readWatches } from '../tabs/watches/watches.mjs'
@@ -44,7 +45,8 @@ const TAIL_BYTES = 6000
 const KEEP_PENDING = 200
 const TYPES = { '.mjs': 'text/javascript', '.ts': 'text/javascript', '.css': 'text/css' }
 const BODY_LIMIT = 1024 * 1024
-// The most one session's events.jsonl holds; past it the file is cut to its newest half, at a line start.
+// The most one session's events.jsonl or timeline.jsonl holds; past it the file is cut to its newest half, at a
+// line start.
 export const FILE_LIMIT = 4 * 1024 * 1024
 const SESSION_ID = /^[A-Za-z0-9._-]{1,128}$/
 
@@ -129,7 +131,8 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   }
 
   // A session's log on disk comes back into its view (its newest part when the file is past the cap), so a
-  // restarted service shows what it had; then the Timeline entries and Current results writers gave before the restart.
+  // restarted service shows what it had; then the Timeline entries and the Current state writers gave before the
+  // restart, as they were kept.
   function load(s, name) {
     const folder = join(dir, 'sessions', name)
     try { s.bytes = statSync(join(folder, 'events.jsonl')).size } catch {}
@@ -142,27 +145,36 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       s.cwd = e.cwd ?? s.cwd
       s.transcript = e.transcript ?? s.transcript
     }
-    for (const line of (readText(join(folder, 'timeline.jsonl')) ?? '').split('\n')) {
-      try { s.view = applyResult(s.view, { kind: 'timeline', append: [JSON.parse(line)] }) } catch {}
+    const entries = []
+    for (const line of tailLines(join(folder, 'timeline.jsonl'), fileLimit).split('\n')) {
+      try { entries.push(JSON.parse(line)) } catch {}
     }
-    for (const line of (readText(join(folder, 'current.jsonl')) ?? '').split('\n')) {
-      try { s.view = applyResult(s.view, JSON.parse(line)) } catch {}
+    s.view = applyResult(s.view, { kind: 'timeline', append: entries })
+    let kept = null
+    try { kept = JSON.parse(readText(join(folder, 'current.json'))) } catch {}
+    if (kept?.outcomes && Array.isArray(kept.closed)) {
+      // The events' own cards (activity, the pane's stages) come from the log above; the kept state adds the writer's.
+      const outcomes = Object.fromEntries(Object.entries(kept.outcomes).filter(([id]) => id !== ACTIVITY && !id.startsWith(STAGE_ID)))
+      const closed = [...kept.closed.filter(c => !s.view.closed.some(x => x.id === c.id)), ...s.view.closed].sort((a, b) => a.closedAt - b.closedAt)
+      s.view = closeFinished({ ...s.view, outcomes: { ...outcomes, ...s.view.outcomes }, closed }, s.view.session.lastEventAt)
     }
   }
 
-  // Appends one event to its session's log; a log past the cap keeps its newest half.
-  function store(s, folder, e) {
-    const line = `${JSON.stringify(e)}\n`
-    const path = join(folder, 'events.jsonl')
-    const size = Buffer.byteLength(line)
-    if (s.bytes + size > fileLimit) {
-      const kept = tailLines(path, Math.floor(fileLimit / 2)) + line
-      writeFileSync(path, kept, { mode: 0o600 })
-      s.bytes = Buffer.byteLength(kept)
-    } else {
-      appendFileSync(path, line, { mode: 0o600 })
-      s.bytes += size
+  // Appends lines to a log of `size` bytes; a log past the cap keeps its newest half. Returns the new size.
+  function append(path, text, size) {
+    const bytes = Buffer.byteLength(text)
+    if (size + bytes <= fileLimit) {
+      appendFileSync(path, text, { mode: 0o600 })
+      return size + bytes
     }
+    const kept = tailLines(path, Math.floor(fileLimit / 2)) + text
+    writeFileSync(path, kept, { mode: 0o600 })
+    return Buffer.byteLength(kept)
+  }
+
+  // Appends one event to its session's log.
+  function store(s, folder, e) {
+    s.bytes = append(join(folder, 'events.jsonl'), `${JSON.stringify(e)}\n`, s.bytes)
   }
 
   // The hourly keep: folders untouched for 7 days go from disk, and a session with no page open and no event for
@@ -200,7 +212,8 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
   }
 
   // One writer run of a kind for a watched session's new events: its answer is checked, then applied to the view
-  // and kept on disk (Timeline's new entries, Current's whole result). One run of each kind per session at a time; a trigger while one runs
+  // and kept on disk (Timeline's new entries appended to a capped log; Current's folded state, outcomes and closed,
+  // in one file each run rewrites). One run of each kind per session at a time; a trigger while one runs
   // is held for the next. An app with no writer command runs none. The run's CLI has MS_LIVE_WRITER=1, so its own
   // hooks start no view and no writer (fixed rule 5).
   async function runKind(kind, id, s) {
@@ -216,9 +229,17 @@ export async function startService({ dir = stateDir(), ports = [PORT_FIRST, PORT
       const request = { kind, session: id, app: s.app, events, view: s.view, transcriptTail: tailOf(s.transcript) }
       const r = await runWriter(request, { cli: { cwd: s.cwd && existsSync(s.cwd) ? s.cwd : undefined, ...writer } })
       if (!r.ok) { write(`${kind} writer: ${r.error}`); return }
-      const next = applyResult(s.view, r.result)
-      const kept = kind === 'timeline' ? next.timeline.slice(s.view.timeline.length) : [r.result]
-      if (kept.length) appendFileSync(join(dir, 'sessions', `${s.app}-${id}`, `${kind}.jsonl`), kept.map(x => `${JSON.stringify(x)}\n`).join(''), { mode: 0o600 })
+      const next = applyResult(s.view, r.result, now())
+      const folder = join(dir, 'sessions', `${s.app}-${id}`)
+      if (kind === 'current') writeFileSync(join(folder, 'current.json'), JSON.stringify({ outcomes: next.outcomes, closed: next.closed }), { mode: 0o600 })
+      else {
+        const had = new Set(s.view.timeline.map(x => x.id))
+        const fresh = next.timeline.filter(x => !had.has(x.id))
+        const path = join(folder, 'timeline.jsonl')
+        let size = 0
+        try { size = statSync(path).size } catch {}
+        if (fresh.length) append(path, fresh.map(x => `${JSON.stringify(x)}\n`).join(''), size)
+      }
       change(id, s, next)
     } catch (err) { write(`${kind} writer: ${err.message}`) } finally {
       w.writing = false

@@ -18,8 +18,11 @@ export const COMPONENTS = [
 const CLOSED = new Set(['done', 'ruled-out'])
 export const isOpen = o => !CLOSED.has(o?.status)
 
+// The most entries /closed keeps: the newest.
+export const CLOSED_KEEP = 200
+
 // Moves every finished outcome to /closed, once: a closed entry keeps its first time, and an outcome that opens
-// again leaves /closed.
+// again leaves /closed. Only the newest CLOSED_KEEP entries stay.
 export function closeFinished(view, at) {
   const outcomes = {}
   const had = new Map(view.closed.map(c => [c.id, c]))
@@ -29,7 +32,7 @@ export function closeFinished(view, at) {
     else closed.push(had.get(o.id) ?? { id: o.id, title: o.title, closedAt: at })
   }
   const kept = view.closed.filter(c => !outcomes[c.id] && !closed.some(x => x.id === c.id))
-  return { ...view, outcomes, closed: [...kept, ...closed] }
+  return { ...view, outcomes, closed: [...kept, ...closed].slice(-CLOSED_KEEP) }
 }
 
 // ── The pane's update tool, read as a hint ──
