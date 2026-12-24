@@ -34,7 +34,7 @@ test('prs: a call that makes pull requests adds each address it names', () => {
   v = foldPrs(v, made('o/r#7'))
   v = foldPrs(v, made('o/r#9', 'git log && echo https://github.com/o/r/pull/9', 2))
   assert.deepEqual(Object.keys(v.prs), ['o/r#7'])
-  v = foldPrs(v, made('o/r#8', 'marga run build', 3))
+  v = foldPrs(v, made('o/r#8', 'gh pr create --fill', 3))
   assert.deepEqual(Object.keys(v.prs), ['o/r#8', 'o/r#7'])
   assert.equal(v.prs['o/r#7'].url, 'https://github.com/o/r/pull/7')
   // The service's own fold reaches it.

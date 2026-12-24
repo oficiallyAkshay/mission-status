@@ -1,11 +1,11 @@
 // The PRs tab (WS5): every pull request the session made, read from the session's own tool calls and then from gh,
 // with no model. The pane's rules are ported here: a pull request counts when a call that makes pull requests
-// (gh pr create, a Marga job) names its address in its output; gh then gives its state, checks, diff and commits.
+// (gh pr create) names its address in its output; gh then gives its state, checks, diff and commits.
 
 import { PANE_STATUS } from '../../protocol/catalog.ts'
 
 // The calls whose output names the pull requests they made (plugins/mission-status/hooks/model.ts, PR_MAKERS).
-export const PR_MAKERS = /\b(?:gh\s+pr\s+create|marga\s+(?:run|wait|collect))\b/
+export const PR_MAKERS = /\bgh\s+pr\s+create\b/
 export const KEEP = 30
 // A pull request is read again at most once a minute; a merged or closed one is read no more.
 export const READ_MS = 60_000

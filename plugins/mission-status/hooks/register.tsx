@@ -38,7 +38,7 @@ const turnOpen = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, fa
 const headless = atom({ plugin: 'mission-status', key: 'headless' } as const, false as boolean)
 const background = atom({ plugin: 'mission-status', key: 'background' } as const, false as boolean)
 const waiting = atom({ plugin: 'mission-status', key: 'waiting' } as const, false as boolean)
-// The pull requests this session made, read from its gh pr create and Marga calls; the PRs tab lists them.
+// The pull requests this session made, read from its gh pr create calls; the PRs tab lists them.
 const prRefs = atom({ plugin: 'mission-status', key: 'prRefs' } as const, [] as string[])
 // The branches this session's own tool inputs name: readers.ts keeps a listed pull request whose head is one of them.
 const prBranches = atom({ plugin: 'mission-status', key: 'prBranches' } as const, [] as string[])
@@ -65,7 +65,7 @@ export { unionRefs }
 let cancels: { cancel: () => void }[] = []
 
 // Reads the session's transcript from where the last scan stopped, in parts of at most 4 MiB (the read limit), and
-// adds each pull request a gh pr create or Marga call made to the PRs tab. Deterministic: no model, and nothing is missed
+// adds each pull request a gh pr create call made to the PRs tab. Deterministic: no model, and nothing is missed
 // from before the pane loaded.
 async function scanTranscript($: EngineInterface): Promise<void> {
   if (scanBusy) return
