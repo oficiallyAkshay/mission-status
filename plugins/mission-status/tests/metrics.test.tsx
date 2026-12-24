@@ -71,7 +71,7 @@ async function start(
       const got = opts.prs[`${a[a.indexOf('-R') + 1]}#${a[3]}`] ?? opts.prs[String(a[3])]
       return got === undefined ? ok('', 1) : ok(JSON.stringify(got))
     }
-    if (a[1] === 'rev-parse' && a[2] === '--show-toplevel') return ok('/Users/someone/private-repo\n')
+    if (a[1] === 'rev-parse' && a[2] === '--show-toplevel') return ok('/tmp/work/private-repo\n')
     if (a[1] === 'branch') return ok('feature/login-redesign\n')
     if (a[1] === 'remote' && a[2] === 'get-url') return ok('git@github.com:someone/private-repo.git\n')
     return ok('', 1)
@@ -97,9 +97,9 @@ async function start(
   on('session.attach', (_: unknown, e: { clientId: string }) => ({ clientId: e.clientId }))
   // app: the desktop app starts the session as an SDK host does (not interactive, no surface), then attaches.
   if (opts.app === true) {
-    await $.session.start({ cwd: '/Users/someone/private-repo', surface: null, isInteractive: false })
+    await $.session.start({ cwd: '/tmp/work/private-repo', surface: null, isInteractive: false })
     await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
-  } else await $.session.start({ cwd: '/Users/someone/private-repo', surface: 'desktop', isInteractive: true })
+  } else await $.session.start({ cwd: '/tmp/work/private-repo', surface: 'desktop', isInteractive: true })
   if (opts.unstarted !== true) await startIt($)
   return { bodies, clock, calls, store, state }
 }
@@ -107,7 +107,7 @@ async function start(
 const tool = ($: any, name: string, args: Record<string, unknown> = {}) => $.tool.call({ tool: name, ...args } as never)
 const prompt = ($: any, text: string) => $.prompt.submit({ text } as never)
 const work = async ($: any, n: number) => {
-  for (let k = 0; k < n; k++) await tool($, 'Bash', { command: `cat /Users/someone/secret-${k}.txt`, description: 'Read a file' })
+  for (let k = 0; k < n; k++) await tool($, 'Bash', { command: `cat /tmp/work/secret-${k}.txt`, description: 'Read a file' })
 }
 const events = (w: World) => w.bodies.flatMap(b => b.batch)
 const named = (w: World, name: string) => events(w).filter(x => x.event === name)
@@ -266,7 +266,7 @@ test('metricsSession: past real work a tool call writes nothing; the send of pan
 
 test('progress_ask: prompts are sorted on the device, held until real work, then sent as yes or no', async ($, on) => {
   const w = await start($, on, { store: consented })
-  await prompt($, 'Fix the login bug in /Users/someone/app/login.ts')
+  await prompt($, 'Fix the login bug in /tmp/work/app/login.ts')
   await prompt($, "What's left?")
   await work($, 5)
   await prompt($, 'how far along are we')
@@ -390,7 +390,7 @@ const draw = async ($: any) => {
   const ui = await $.ui.mount(PROGRESS as never)
   await ui.unmount()
 }
-const reload = ($: any) => $.session.start({ cwd: '/Users/someone/private-repo', surface: 'desktop', isInteractive: true })
+const reload = ($: any) => $.session.start({ cwd: '/tmp/work/private-repo', surface: 'desktop', isInteractive: true })
 
 test('pane_shown: a reload after the send, with no tool call in between, sends no second one', async ($, on) => {
   const w = await start($, on, { store: consented })
@@ -445,11 +445,11 @@ test('pane_shown: a session record stored before realWorkSent loads, and sends n
 })
 
 test('render_error sends only a code from a fixed list', () => {
-  expect(renderErrorCode(new TypeError('cannot read /Users/x/file'))).toBe('type')
+  expect(renderErrorCode(new TypeError('cannot read /tmp/x/file'))).toBe('type')
   expect(renderErrorCode(new RangeError('x'))).toBe('range')
   expect(renderErrorCode(new Error('secret text'))).toBe('error')
   expect(renderErrorCode('a thrown string')).toBe('other')
-  expect(clean('render_error', { code: 'cannot read /Users/x/file' })).toEqual({})
+  expect(clean('render_error', { code: 'cannot read /tmp/x/file' })).toEqual({})
 })
 
 test('update_ok and update_failed follow the auto-update phases, with a code only', () => {
@@ -464,7 +464,7 @@ test('update_ok and update_failed follow the auto-update phases, with a code onl
   expect(updateEvent({ phase: 'reloading', version: '1.2.0', failures: 2, ...at }, { phase: 'failed', version: '1.2.0', failures: 3, ...at })).toEqual({ event: 'update_failed', props: { code: 'reload' } })
   expect(updateEvent(null, { phase: 'idle', version: null, failures: 0, ...at })).toBeNull()
   expect(updateFailedCode('pending')).toBe('other')
-  expect(clean('update_failed', { code: 'EACCES /Users/x' })).toEqual({})
+  expect(clean('update_failed', { code: 'EACCES /tmp/x' })).toEqual({})
 })
 
 // Projects and pull requests
@@ -561,7 +561,7 @@ test('batching: a second session start leaves one flush timer, not two', async (
     return next(e)
   })
   const w = await start($, on, { store: consented })
-  await $.session.start({ cwd: '/Users/someone/private-repo', surface: 'desktop', isInteractive: true })
+  await $.session.start({ cwd: '/tmp/work/private-repo', surface: 'desktop', isInteractive: true })
   await w.clock.settle()
   ticks = 0
   await w.clock.advance(3 * FLUSH_MS)
@@ -588,18 +588,18 @@ const ID_OR_PATH = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}|[0-9a-f]{16,}|[A-Za-z0
 
 async function busySession($: any, on: any): Promise<World> {
   const w = await start($, on, { store: consented })
-  await prompt($, `Read /Users/someone/notes.md and session ${SESSION_ID}; account ${ACCOUNT_ID}`)
+  await prompt($, `Read /tmp/work/notes.md and session ${SESSION_ID}; account ${ACCOUNT_ID}`)
   await prompt($, 'Where are we on feature/login-redesign?')
   await tool($, 'mcp__ccd_turn__update_plan', { items: [{ content: `Fix C:\\repo\\app.ts for ${ACCOUNT_ID}`, status: 'in_progress' }] })
   await work($, 5)
   await tool($, 'mcp__mission-status__update', {
     project: `Secret project ${SESSION_ID}`,
-    goalLine: 'Ship /Users/someone/private-repo',
+    goalLine: 'Ship /tmp/work/private-repo',
     stage: 'build',
     phase: 0,
     items: [{ phase: 0, name: 'feature/login-redesign', status: 'now' }],
   })
-  await tool($, 'Edit', { file_path: '/Users/someone/private-repo/src/a.ts', old_string: 'a', new_string: 'b' })
+  await tool($, 'Edit', { file_path: '/tmp/work/private-repo/src/a.ts', old_string: 'a', new_string: 'b' })
   await prompt($, `status of https://github.com/someone/private-repo/pull/42?`)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.unmount()
@@ -630,7 +630,7 @@ test('privacy: no event field holds free text, an id or a path; only distinct_id
 })
 
 test('privacy: the free-text check itself catches text, ids and paths', () => {
-  for (const bad of ['/Users/someone', SESSION_ID, ACCOUNT_ID, 'a.ts', 'person@example.com', 'C:\\repo', '~/x'])
+  for (const bad of ['/tmp/work', SESSION_ID, ACCOUNT_ID, 'a.ts', 'person@example.com', 'C:\\repo', '~/x'])
     expect(ID_OR_PATH.test(bad) || !WORDS.has(bad)).toBe(true)
   for (const word of WORDS) expect(ID_OR_PATH.test(word)).toBe(false)
   expect(clean('progress_ask', { progress: 'where are we', holdback: 'no', note: 'x' })).toEqual({})
@@ -644,7 +644,7 @@ test('privacy: session ids and account ids never appear in any event; metrics ne
   const w = await busySession($, on)
   const wire = JSON.stringify(w.bodies)
   expect(wire.length > 100).toBe(true)
-  for (const secret of [SESSION_ID, ACCOUNT_ID, 'person@example.com', '/Users/someone', 'private-repo', 'login-redesign', 'Secret project'])
+  for (const secret of [SESSION_ID, ACCOUNT_ID, 'person@example.com', '/tmp/work', 'private-repo', 'login-redesign', 'Secret project'])
     expect(wire.includes(secret)).toBe(false)
   expect(wire).not.toMatch(/session_?id|account|organization|email/i)
   expect(w.calls.sessionId).toBe(0)
@@ -797,11 +797,11 @@ test('F28 metrics: pane_shown is kept as sent in the stored session', async ($, 
 })
 
 test('F20 doc: a ~ path is read as the expanded path', async ($, on) => {
-  expect(expand('~/.claude/plans/a.md', '/Users/me')).toBe('/Users/me/.claude/plans/a.md')
-  expect(expand('/tmp/a.md', '/Users/me')).toBe('/tmp/a.md')
+  expect(expand('~/.claude/plans/a.md', '/base/dir')).toBe('/base/dir/.claude/plans/a.md')
+  expect(expand('/tmp/a.md', '/base/dir')).toBe('/tmp/a.md')
   base(on)
   const reads: string[] = []
-  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/Users/me' : undefined }))
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'HOME' ? '/base/dir' : undefined }))
   on('fs.read', (_: unknown, e: { path: string }) => (reads.push(e.path), { value: '# Plan' }))
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await startIt($)

@@ -414,15 +414,15 @@ test('a failed GitHub read says so in the PRs tab, and the last record stays', a
   expect((await shown($, clock)).some(t => t.startsWith('GitHub not read'))).toBe(false)
 })
 
-test('a Marga job that opens a pull request in another repository is caught, live and in the transcript', async ($, on) => {
+test('a pull request opened in another repository is caught, live and in the transcript', async ($, on) => {
   const lines = [
-    '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_M1","name":"Bash","input":{"command":"marga run --repo other/lib job.md"}}]}}',
+    '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_M1","name":"Bash","input":{"command":"gh pr create --repo other/lib --fill"}}]}}',
     '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_M1","content":[{"type":"text","text":"done: https://github.com/other/lib/pull/4"}]}]}}',
   ]
   const t = `${lines.join('\n')}\n`
   const w: World = {
-    prs: { 'other/lib#4': pr('other/lib#4', { title: 'From the run' }), 'other/tool#5': pr('other/tool#5', { title: 'From the collect' }) },
-    bash: c => (c.startsWith('marga collect') ? 'job 2 finished\nhttps://github.com/other/tool/pull/5\n' : ''),
+    prs: { 'other/lib#4': pr('other/lib#4', { title: 'From the run' }), 'other/tool#5': pr('other/tool#5', { title: 'From the second call' }) },
+    bash: c => (c.startsWith('gh pr create --repo other/tool') ? 'https://github.com/other/tool/pull/5\n' : ''),
   }
   const { clock, views } = await boot($, on, w, o => {
     o('session.info', () => ({ value: { transcriptPath: '/t.jsonl' } }))
@@ -430,13 +430,13 @@ test('a Marga job that opens a pull request in another repository is caught, liv
     o('fs.read', (_: unknown, e: { offset?: number; length?: number }) => ({ value: t.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? t.length)) }))
   })
   await send($)
-  await bash($, 'marga collect job-2')
+  await bash($, 'gh pr create --repo other/tool --fill')
   await run(clock, 10_000)
   expect(views('other/lib#4')).toBe(1)
   expect(views('other/tool#5')).toBe(1)
   const tab = await tabPrs($, clock)
   expect(tab).toContain('From the run')
-  expect(tab).toContain('From the collect')
+  expect(tab).toContain('From the second call')
   expect(prRefsInTranscript(t)).toEqual(['other/lib#4'])
 })
 
