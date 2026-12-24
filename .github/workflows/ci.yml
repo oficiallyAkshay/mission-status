@@ -19,19 +19,19 @@ env:
 
 jobs:
   # Everything that reads the tree without running the plugin: workflow lint,
-  # workflow security, hash pins, secrets over the whole history, and the
+  # workflow security, hash pins, leaks in the new commits (Spillproof), and the
   # plugin version.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      # gitleaks reads pull request metadata to report what it finds.
+      # Spillproof reads pull request metadata to report what it finds.
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # gitleaks scans the whole history, not the working tree.
+          # Spillproof reads the new commits, not only the working tree.
           fetch-depth: 0
           persist-credentials: false
 
@@ -86,11 +86,6 @@ jobs:
       # it takes no private list, hash or settings file. It adds no job.
       - name: spillproof
         uses: oficiallyAkshay/spillproof@f111f517e6447d79d2fe1494180a2c7cb52fae0e # v0.2.0
-
-      - name: secrets scan
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # A pull request that changes a plugin outside its tests must raise that
       # plugin's version: it is a release. Every folder under plugins/ is

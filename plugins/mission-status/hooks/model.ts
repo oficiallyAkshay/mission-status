@@ -147,9 +147,9 @@ export function plansInLines(lines: string[], list: Task[]): Task[] {
   return out
 }
 
-[removed]
-// collect), which may open one in another repository. The live catch and the transcript scan use the same matcher.
-[removed]
+// The commands whose output names the pull requests they made: gh pr create.
+// The live catch and the transcript scan use the same matcher.
+export const PR_MAKERS = /\bgh\s+pr\s+create\b/
 
 // Every pull request address in a text, as owner/name#number.
 export function prUrlsIn(text: string): string[] {
