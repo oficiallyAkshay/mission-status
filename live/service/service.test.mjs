@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createServer, request } from 'node:http'
+import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PORT_FIRST } from '../protocol/api.ts'
@@ -19,9 +20,9 @@ import { CLOSED_KEEP } from '../tabs/current/current.mjs'
 import { TIMELINE_KEEP } from '../tabs/timeline/timeline.mjs'
 
 const ROOT = new URL('../../', import.meta.url).pathname
-// Made-up keys, put together at run time so no key-shaped literal sits in the file.
-const SECRET = ['ghp', 'a1'.repeat(18)].join('_')
-const AWS_ID = ['AK', 'IA', 'Q7'.repeat(8)].join('')
+// Values made while the test runs; none is stored in the file.
+const SECRET = ['ghp', randomBytes(18).toString('hex')].join('_')
+const AWS_ID = ['AK', 'IA'].join('') + randomBytes(8).toString('hex').toUpperCase()
 
 async function service(t) {
   const dir = mkdtempSync(join(tmpdir(), 'ms-live-'))
