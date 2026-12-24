@@ -1376,9 +1376,9 @@ test('runbooks: a skill adds a tab when there is room, and adds none and removes
 }
 
 test('a job with no description is named from what its command runs, not from its variable settings or paths', () => {
-  expect(jobName('S=/private/tmp/claude-501/-Users-x-worktrees-a; gh pr checks 53 --watch')).toBe('gh pr checks 53')
-  expect(jobName('W="/Users/x/Library/Application Support/N/wt"; S=/private/tm')).toBe('Background shell')
-  expect(jobName('cd "/Users/x/Application Support/wt" && S=/private/tmp/y && npm test 2>&1 | tee /tmp/l')).toBe('npm test')
+  expect(jobName('S=/private/tmp/claude-501/-work-x-worktrees-a; gh pr checks 53 --watch')).toBe('gh pr checks 53')
+  expect(jobName('W="/work/x/My Files/N/wt"; S=/private/tm')).toBe('Background shell')
+  expect(jobName('cd "/work/x/My Files/wt" && S=/private/tmp/y && npm test 2>&1 | tee /tmp/l')).toBe('npm test')
   expect(jobName('Watch CI checks')).toBe('Watch CI checks')
   expect(jobName('S=/tmp/a; tail -f x', 'monitor')).toBe('tail x')
 })

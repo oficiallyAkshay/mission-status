@@ -127,7 +127,7 @@ test('an unwatched session causes no gh or transcript reads; a page that opens o
 
 test('secrets are redacted at ingest, before they are stored or streamed', async t => {
   const s = await service(t)
-  await hook(s, pre('tu-2', { command: `curl -H "Authorization: x" https://x -d ${SECRET}`, api_key: 'plain', file_path: '/Users/someone/projects/a-very-long-folder-name/and-a-long-file-name.ts' }))
+  await hook(s, pre('tu-2', { command: `curl -H "Authorization: x" https://x -d ${SECRET}`, api_key: 'plain', file_path: '/work/projects/a-very-long-folder-name/and-a-long-file-name.ts' }))
   await new Promise(r => setTimeout(r, 50))
   const log = readFileSync(join(s.dir, 'sessions', 'claude-sess-1', 'events.jsonl'), 'utf8')
   assert.doesNotMatch(log, new RegExp(SECRET))
