@@ -265,6 +265,21 @@ test('the Dashboard tab shows each kind of panel with what the pane works out, a
   await ui.unmount()
 })
 
+test('a table sent with total false shows no Total row on the Dashboard tab, and a bad total is refused', async ($, on) => {
+  await boot($, on)
+  await send($, { project: 'P', phases: ['Build', 'Ship'], phase: 0 })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const texts = async () => (await ui.findAll({ type: 'Text' })).map((x: any) => String(x.text ?? ''))
+  await send($, { panels: [{ id: 'med', kind: 'table', title: 'Median', total: false, columns: ['Before'], rows: [{ name: 'A', values: [1] }, { name: 'B', values: [2] }] }] })
+  await ui.press({ key: 'tab-dashboard' })
+  expect((await texts()).includes('B')).toBe(true)
+  expect((await texts()).includes('Total')).toBe(false)
+  await send($, { panels: [{ id: 'med', total: true }] })
+  expect((await texts()).includes('Total')).toBe(true)
+  expect(JSON.stringify(await send($, { panels: [{ id: 'bad', kind: 'table', columns: ['A'], rows: [{ name: 'r', values: [1] }], total: 'no' }] }))).toMatch(/total must be/)
+  await ui.unmount()
+})
+
 test('a watch line after a line longer than one 256 KiB read reaches the pane', async ($, on) => {
   const w = await boot($, on)
   w.file.text = `${'x'.repeat(256 * 1024 + 10)}\nHIT: next\n`

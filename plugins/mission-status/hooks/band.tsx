@@ -367,7 +367,7 @@ export function registerBand(on: On): void {
           return [
             line('', [...columns, ...(derived === null ? [] : [derived.name])].map((c, j) => cell(c, `${key}-head-${j}`)), `${key}-head`),
             ...rows.map((x, k) => row(x, `${key}-row-${k}`)),
-            rows.length > 1 ? row(total, `${key}-total`, true) : null,
+            rows.length > 1 && total !== null ? row(total, `${key}-total`, true) : null,
           ]
         }
         return [

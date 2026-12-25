@@ -54,6 +54,9 @@ function panelOf(o: Record<string, unknown>, id: string, was: Panel | undefined)
     if (!list.every(x => Array.isArray(x.values) && x.values.length <= columns.length && x.values.every(isValue))) return 'each row needs values: a number (null: not measured) for each column'
     p.columns = columns.map(cap)
     p.rows = list.map((x): PanelRow => ({ name: nameOf(x), values: columns.map((_, k) => valueOf((x.values as unknown[])[k])) }))
+    // The Total row shows unless the sender turns it off: a sum of medians or rates means nothing.
+    if (o.total !== undefined && o.total !== null && typeof o.total !== 'boolean') return 'total must be true or false'
+    if (o.total === false) p.total = false
     p.derived = null
     if (o.derived !== undefined && o.derived !== null) {
       const d: Record<string, unknown> = isObj(o.derived) ? o.derived : {}
@@ -151,7 +154,7 @@ function derivedOf(d: PanelDerived, columns: readonly string[], values: readonly
 export type TableLine = { name: string; values: (number | null)[]; derived: number | null }
 // The table's rows with their derived cell, then the total. A column's total adds its measured values; the derived
 // total shows only when both of its columns are measured in full, so it never compares unlike sums.
-export function tableLines(p: Panel): { rows: TableLine[]; total: TableLine } {
+export function tableLines(p: Panel): { rows: TableLine[]; total: TableLine | null } {
   const columns = p.columns ?? []
   const d = p.derived ?? null
   const raw = p.rows ?? []
@@ -162,7 +165,7 @@ export function tableLines(p: Panel): { rows: TableLine[]; total: TableLine } {
   })
   const full = (c: string) => raw.every(r => (r.values[columns.indexOf(c)] ?? null) !== null)
   const total = line('Total', sums)
-  return { rows: raw.map(r => line(r.name, r.values)), total: d !== null && full(d.from) && full(d.to) ? total : { ...total, derived: null } }
+  return { rows: raw.map(r => line(r.name, r.values)), total: p.total === false ? null : d !== null && full(d.from) && full(d.to) ? total : { ...total, derived: null } }
 }
 
 // How many things are in each state, the states with none left out: "2 up · 1 down".

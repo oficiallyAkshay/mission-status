@@ -11,7 +11,7 @@ export const PANELS_PROPERTY = {
     type: 'object',
     properties: {
       id: { type: 'string', description: 'A stable id' },
-      kind: { type: 'string', enum: PANEL_KINDS, description: 'counter: value, of. progress: parts. table: columns, rows, derived. board: things.' },
+      kind: { type: 'string', enum: PANEL_KINDS, description: 'counter: value, of. progress: parts. table: columns, rows, derived, total. board: things.' },
       title: { type: 'string', description: 'What it shows, one to four words' },
       stage: { type: ['string', 'null'], description: 'The name of a stage this panel gates: the stage stays open until every value is measured. null or absent: it gates none.' },
       better: { type: ['string', 'null'], enum: ['lower', 'higher', null], description: "Which way a counter's change or a table's derived value is good: it sets the color." },
@@ -34,6 +34,7 @@ export const PANELS_PROPERTY = {
         properties: { name: { type: 'string' }, op: { type: 'string', enum: ['difference', 'percent'] }, from: { type: 'string', description: 'A column name' }, to: { type: 'string', description: 'A column name' } },
         required: ['name', 'op', 'from', 'to'],
       },
+      total: { type: 'boolean', description: 'table: false hides the Total row. Send false when the columns are medians, averages, rates or percents, as their sum means nothing. Absent or true: the row shows.' },
       things: {
         type: 'array',
         description: `board: each thing and its state. 1 to ${MAX_ROWS}.`,
