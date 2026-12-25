@@ -137,3 +137,11 @@ test('only the service page link at our port opens; anything else from the reply
     assert.equal(pageUrl(bad, 47800), null, String(bad))
   }
 })
+
+test('a tool is marked verified only when its note no longer says it was not run, and an unverified one still says so', () => {
+  for (const [app, c] of Object.entries(COVERAGE)) {
+    const notRun = /not yet run/i.test(c.note)
+    if (c.verified) assert.equal(notRun, false, `${app} is verified but its note says it was not run`)
+    else assert.equal(notRun, true, `${app} is not verified, so its note must say it was not run`)
+  }
+})
