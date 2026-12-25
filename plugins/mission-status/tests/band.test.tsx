@@ -3,6 +3,7 @@ import { ACT_KEEP_MS, ACTOR_S, GOALS_TOOL, ageText, rowWidgetLines, freshText, g
 import { checkGoals, goalEta, mergeGoals } from '../hooks/model'
 import { mergePanels } from '../hooks/panels'
 import type { Goal } from '../types'
+import { pane } from './fixtures'
 
 // The goal row above the chat box: its counts, its ETA from the pace of closes, and its live line.
 
@@ -200,4 +201,70 @@ test('goal-row-draws-a-table-full-width-with-its-derived-column', async ($, on) 
   const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
   for (const want of ['Gate Minutes', 'Before', 'After', 'Runs', 'Fails', 'Median saved', 'Unit', '-4 ✓', 'Lint', '-1 ✓', 'Total', '-5 ✓', '14'])
     expect(texts.includes(want)).toBe(true)
+})
+
+// The row and the Dashboard tab read one stored list of widgets, so a widget sent through either tool shows in both.
+const both = async ($: any, on: any) => {
+  const store = new Map<string, unknown>()
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: store.get(e.key) }))
+  on('store.set', (_: unknown, e: { key: string; value: unknown }) => (store.set(e.key, JSON.parse(JSON.stringify(e.value))), { value: undefined }))
+  on('store.delete', (_: unknown, e: { key: string }) => (store.delete(e.key), { value: undefined }))
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('session.info', () => ({ value: { transcriptPath: '/x/projects/p/same-both-0001.jsonl' } }))
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('agent.list', () => ({ value: [] }))
+  on('process.run', () => ({ value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('classic.Stop', () => ({}))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'mission-status', args: '' } as never)
+  const textsOf = async (ui: any) => ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => String(x.text ?? ''))
+  return {
+    store,
+    goals: (args: Record<string, unknown>) => $.tool.call({ tool: GOALS_TOOL, ...args } as never),
+    update: (args: Record<string, unknown>) => $.tool.call({ tool: 'mcp__mission-status__update', ...args } as never),
+    // What each surface shows now: the row's texts, then the Dashboard tab's.
+    seen: async () => {
+      const row = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 80 } } as never)
+      const dash = await $.ui.mount({ ...pane(60, 60), surface: 'desktop' })
+      await dash.press({ key: 'tab-dashboard' }).catch(() => undefined)
+      const out = { row: await textsOf(row), dashboard: await textsOf(dash) }
+      await row.unmount()
+      await dash.unmount()
+      return out
+    },
+  }
+}
+
+test('same-in-both: a widget sent through either tool shows in the row and the Dashboard tab, and a removal removes it in both', async ($, on) => {
+  const t = await both($, on)
+  await t.update({ project: 'P', phases: ['Plan', 'Build'], phase: 1 })
+  await t.goals({ goals: [{ name: 'Files Moved', left: 5, of: 9 }] })
+  // Sent through the goals tool, then through the update tool.
+  await t.goals({ panels: [{ id: 'files', kind: 'counter', title: 'Files Left', value: 9, better: 'lower' }] })
+  await t.update({ panels: [{ id: 'hosts', kind: 'board', title: 'Hosts', things: [{ name: 'Web', state: 'up' }, { name: 'Queue', state: 'down' }] }] })
+  let s = await t.seen()
+  for (const want of ['Files Left', 'Hosts', 'Web', 'Queue', '1 up · 1 down']) expect([want, s.row.includes(want), s.dashboard.includes(want)]).toEqual([want, true, true])
+  // Changed through the other tool from the one that sent it.
+  await t.update({ panels: [{ id: 'files', value: 4 }] })
+  await t.goals({ panels: [{ id: 'hosts', things: [{ name: 'Web', state: 'up' }, { name: 'Queue', state: 'up' }] }] })
+  s = await t.seen()
+  for (const want of ['-5 from 9, better', '2 up']) expect([want, s.row.includes(want), s.dashboard.includes(want)]).toEqual([want, true, true])
+  // Removed through either tool: gone from both.
+  await t.goals({ panels: [{ id: 'files', remove: true }] })
+  await t.update({ panels: [{ id: 'hosts', remove: true }] })
+  s = await t.seen()
+  for (const gone of ['Files Left', 'Hosts', 'Web']) expect([gone, s.row.includes(gone), s.dashboard.includes(gone)]).toEqual([gone, false, false])
+})
+
+test('same-in-both: a widget sent last through the goals tool is saved, so a restart keeps it', async ($, on) => {
+  const t = await both($, on)
+  await t.update({ project: 'P', phases: ['Plan', 'Build'], phase: 1 })
+  await t.goals({ goals: [{ name: 'Files Moved', left: 5, of: 9 }] })
+  await t.goals({ panels: [{ id: 'files', kind: 'counter', title: 'Files Left', value: 9 }] })
+  const saved = (t.store.get('pane-same-both-0001') as { panels?: { id: string }[] } | undefined)?.panels?.map(p => p.id)
+  expect(saved).toEqual(['files'])
 })
