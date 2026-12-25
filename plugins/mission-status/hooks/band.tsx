@@ -3,6 +3,7 @@ import type { EngineInterface, On, RenderChildren } from 'claude-code'
 import { GOAL_METER_W, LIVE_H, checkIconSvg, goalMeterSvg, liveWordSvg, liveWordWidth } from './bars'
 import { argsOf, checkGoals, goalEta, mergeGoals, refusalOf } from './model'
 import { boardTotal, boardWords, change, counterWords, figure, mergePanels, progressWords, tableLines, verdictOf } from './panels'
+import { savePane } from './store'
 import { PANELS_PROPERTY } from './update-schema'
 import type { Goal, GoalAct, Panel } from '../types'
 
@@ -261,6 +262,8 @@ export function registerBand(on: On): void {
         left = merged.errors.length === 0 ? '' : ` Not shown: ${merged.errors.join('; ')}.`
         return merged.panels
       })
+    // The pane's saved copy follows, so an app restart keeps the widgets the row shows (a no-op while no pane is started).
+    if (args.panels !== undefined) await savePane($).catch(() => undefined)
     if (args.goals === undefined) return { result: `The panels are saved.${left}` }
     const at = Date.now()
     const written = await update($, goalsAtom, old => mergeGoals(old ?? [], args.goals as unknown[], at))
