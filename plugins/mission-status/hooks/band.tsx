@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, RenderChildren } from 'claude-code'
 import { GOAL_METER_W, LIVE_H, checkIconSvg, goalMeterSvg, liveWordSvg, liveWordWidth } from './bars'
 import { argsOf, checkGoals, goalEta, mergeGoals, refusalOf } from './model'
-import { boardTotal, boardWords, counterWords, mergePanels, progressWords } from './panels'
+import { boardTotal, boardWords, change, counterWords, figure, mergePanels, progressWords, tableLines, verdictOf } from './panels'
 import { PANELS_PROPERTY } from './update-schema'
 import type { Goal, GoalAct, Panel } from '../types'
 
@@ -56,15 +56,15 @@ export function goalLineOf(g: Goal, at: number): GoalLine {
 }
 
 // The Dashboard widgets the row draws under the goals, in the order they came: a counter and a status board are small
-// and go two to a line, a progress widget takes a line of its own. A table stays on the Dashboard tab.
-export const ROW_KINDS: readonly Panel['kind'][] = ['counter', 'progress', 'board']
+// and go two to a line; a progress widget and a table take a line of their own, the full width.
+export const ROW_KINDS: readonly Panel['kind'][] = ['counter', 'progress', 'board', 'table']
 export function rowWidgetLines(panels: readonly Panel[]): Panel[][] {
   const lines: Panel[][] = []
   for (const p of panels) {
     if (!ROW_KINDS.includes(p.kind)) continue
     const last = lines[lines.length - 1]
-    const small = p.kind !== 'progress'
-    if (small && last !== undefined && last.length === 1 && (last[0] as Panel).kind !== 'progress') last.push(p)
+    const small = p.kind === 'counter' || p.kind === 'board'
+    if (small && last !== undefined && last.length === 1 && ((last[0] as Panel).kind === 'counter' || (last[0] as Panel).kind === 'board')) last.push(p)
     else lines.push([p])
   }
   return lines
@@ -338,6 +338,38 @@ export function registerBand(on: On): void {
               <Text size="caption" tabular weight={x.isTotal ? 'semibold' : undefined}>{x.text}</Text>
             </Box>
           ))
+        if (p.kind === 'table') {
+          // The Dashboard's table: a header, a row each, then the total, with its derived column last.
+          const columns = p.columns ?? []
+          const derived = p.derived ?? null
+          const { rows, total } = tableLines(p)
+          const cols = columns.length + (derived === null ? 0 : 1)
+          const cell = (text: string, k: string, color?: string, strong?: boolean) => (
+            <Box key={k} width={`${Math.floor(70 / cols)}%`} flexShrink={0} flexDirection="row" justifyContent="flex-end" minWidth={0}>
+              <Text size="caption" color={color ?? 'subtle'} weight={strong === true ? 'semibold' : undefined} tabular wrap="truncate-end">{text}</Text>
+            </Box>
+          )
+          const line = (name: string, cells: RenderChildren, k: string, strong?: boolean) => (
+            <Box key={k} flexDirection="row" alignItems="center" columnGap={1} minWidth={0}>
+              <Box flexGrow={1} flexShrink={1} minWidth={0}>
+                <Text size="caption" wrap="truncate-end" weight={strong === true ? 'semibold' : undefined}>{name}</Text>
+              </Box>
+              {cells}
+            </Box>
+          )
+          const row = (x: (typeof rows)[number], k: string, strong?: boolean) => {
+            const verdict = verdictOf(p.better, x.derived)
+            return line(x.name, [
+              ...x.values.map((v, j) => cell(figure(v), `${k}-${j}`, 'text', strong)),
+              derived === null ? null : cell(`${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : verdict === 'better' ? ' ✓' : ' ✕'}`, `${k}-derived`, verdict === 'better' ? 'success' : verdict === 'worse' ? 'error' : 'text', strong),
+            ], k, strong)
+          }
+          return [
+            line('', [...columns, ...(derived === null ? [] : [derived.name])].map((c, j) => cell(c, `${key}-head-${j}`)), `${key}-head`),
+            ...rows.map((x, k) => row(x, `${key}-row-${k}`)),
+            rows.length > 1 ? row(total, `${key}-total`, true) : null,
+          ]
+        }
         return [
           ...boardWords(p).map((x, k) => (
             <Box key={`${key}-thing-${k}`} flexDirection="row" alignItems="center" columnGap={1}>
@@ -405,7 +437,7 @@ export function registerBand(on: On): void {
         ))}
         {widgetLines.map(line => (
           <Box key={`row-panels-${line.map(p => p.id).join('-')}`} flexDirection="row" columnGap={2} alignItems="flex-start">
-            {line.map(p => widget(p, line.length === 2 || p.kind !== 'progress' ? '48%' : '100%'))}
+            {line.map(p => widget(p, p.kind === 'progress' || p.kind === 'table' ? '100%' : '48%'))}
           </Box>
         ))}
         <Box justifyContent="flex-end">
