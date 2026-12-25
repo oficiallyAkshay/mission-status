@@ -155,8 +155,6 @@ test('goal-row-draws-counter-progress-and-board-widgets-with-the-dashboard-figur
   // Under the goals: each widget's title and the Dashboard's own figures.
   for (const want of ['Files Moved', 'Files Left', '4', '-5 from 9, better', 'Build', 'Pages', '3 of 4 · 75%', 'Images', '1 of 4 · 25%', 'Total', '4 of 8 · 50%', 'Hosts', 'Web', 'Up', 'Queue', 'Down', '1 up · 1 down'])
     expect(texts.includes(want)).toBe(true)
-  // A table stays on the Dashboard tab.
-  expect(texts.includes('Cost')).toBe(false)
   // The meters and icons carry what they show.
   const alts = ((await ui.findAll({ type: 'Svg' })) as { props?: { alt?: string } }[]).map(x => x.props?.alt ?? '')
   expect(alts.includes('Pages: 3 of 4 · 75%')).toBe(true)
@@ -173,5 +171,33 @@ test('goal-row-pairs-small-widgets-two-to-a-line', () => {
     { id: 'f', kind: 'table', columns: ['X'], rows: [{ name: 'R', values: [1] }] },
     { id: 'g', kind: 'counter', value: 4 },
   ])
-  expect(rowWidgetLines(panels).map(l => l.map(p => p.id).join(''))).toEqual(['ab', 'c', 'd', 'eg'])
+  expect(rowWidgetLines(panels).map(l => l.map(p => p.id).join(''))).toEqual(['ab', 'c', 'd', 'e', 'f', 'g'])
+})
+
+test('goal-row-draws-a-table-full-width-with-its-derived-column', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({
+    tool: GOALS_TOOL,
+    goals: [{ name: 'Gates', left: 2, of: 4 }],
+    panels: [
+      {
+        id: 'gate',
+        kind: 'table',
+        title: 'Gate Minutes',
+        columns: ['Before', 'After', 'Runs', 'Fails'],
+        derived: { name: 'Median saved', from: 'Before', to: 'After', op: 'difference' },
+        better: 'lower',
+        rows: [{ name: 'Unit', values: [10, 6, 20, 1] }, { name: 'Lint', values: [4, 3, 20, 0] }],
+      },
+    ],
+  } as never)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 80 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  for (const want of ['Gate Minutes', 'Before', 'After', 'Runs', 'Fails', 'Median saved', 'Unit', '-4 ✓', 'Lint', '-1 ✓', 'Total', '-5 ✓', '14'])
+    expect(texts.includes(want)).toBe(true)
 })
