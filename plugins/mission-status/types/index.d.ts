@@ -9,7 +9,7 @@ export type PanelRow = { name: string; values: (number | null)[] }
 export type PanelThing = { name: string; state: PanelState | null }
 // to minus from, or that as a percent of from.
 export type PanelDerived = { name: string; op: 'difference' | 'percent'; from: string; to: string }
-export type Panel = { id: string; kind: PanelKind; title: string; stage: string | null; better: 'lower' | 'higher' | null; value?: number | null; of?: number | null; prev?: number | null; parts?: PanelPart[]; columns?: string[]; rows?: PanelRow[]; derived?: PanelDerived | null; things?: PanelThing[] }
+export type Panel = { id: string; kind: PanelKind; title: string; stage: string | null; better: 'lower' | 'higher' | null; value?: number | null; of?: number | null; prev?: number | null; parts?: PanelPart[]; columns?: string[]; rows?: PanelRow[]; derived?: PanelDerived | null; total?: boolean; things?: PanelThing[] }
 export type ItemStatus = 'done' | 'now' | 'next' | 'failed' | 'needs'
 // id: the agent's stable id for its item (from the name when the agent sends none). The task-list steps are the
 // pane's own items, kept apart in `tasks`: no agent write deletes them.

@@ -595,7 +595,7 @@ function panelBody(r: Region, p: Panel): RenderChildren {
       return [
         line('', [...columns, ...(derived === null ? [] : [derived.name])].map((c, j) => cell(c, `${key}-head-${j}`, width, SUBTEXT)), `${key}-head`),
         ...rows.map((x, k) => row(x, `${key}-row-${k}`)),
-        rows.length > 1 && row(total, `${key}-total`, true),
+        rows.length > 1 && total !== null && row(total, `${key}-total`, true),
       ]
     }
     return [
