@@ -34,7 +34,7 @@ export const PANELS_PROPERTY = {
         properties: { name: { type: 'string' }, op: { type: 'string', enum: ['difference', 'percent'] }, from: { type: 'string', description: 'A column name' }, to: { type: 'string', description: 'A column name' } },
         required: ['name', 'op', 'from', 'to'],
       },
-      total: { type: 'boolean', description: 'table: false hides the Total row. Send false when the columns are medians, averages, rates or percents, as their sum means nothing. Absent or true: the row shows.' },
+      total: { description: 'table: which columns the Total row sums. A list of column names sums only those and leaves the other cells blank: list the count columns (runs, fails, files) and leave out medians, averages, rates and percents, as their sum means nothing. The derived total shows only when both its from and to columns are listed. false hides the row. Absent or true: every column is summed. A name that is not a column is refused.', anyOf: [{ type: 'boolean' }, { type: 'array', items: { type: 'string' } }] },
       things: {
         type: 'array',
         description: `board: each thing and its state. 1 to ${MAX_ROWS}.`,

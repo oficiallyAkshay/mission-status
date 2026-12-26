@@ -55,8 +55,14 @@ function panelOf(o: Record<string, unknown>, id: string, was: Panel | undefined)
     p.columns = columns.map(cap)
     p.rows = list.map((x): PanelRow => ({ name: nameOf(x), values: columns.map((_, k) => valueOf((x.values as unknown[])[k])) }))
     // The Total row shows unless the sender turns it off: a sum of medians or rates means nothing.
-    if (o.total !== undefined && o.total !== null && typeof o.total !== 'boolean') return 'total must be true or false'
-    if (o.total === false) p.total = false
+    // total may also list the columns to sum: only those get a figure in the row.
+    if (Array.isArray(o.total)) {
+      const named = o.total.map(x => p.columns?.find(c => same(c, str(x) ?? '')))
+      const bad = o.total.findIndex((_, k) => named[k] === undefined)
+      if (o.total.length === 0 || bad !== -1) return `total names a column that is not one of the columns (${columns.join(', ')}): ${bad === -1 ? 'the list is empty' : String(o.total[bad])}`
+      p.total = [...new Set(named as string[])]
+    } else if (o.total !== undefined && o.total !== null && typeof o.total !== 'boolean') return 'total must be true, false or a list of column names'
+    else if (o.total === false) p.total = false
     p.derived = null
     if (o.derived !== undefined && o.derived !== null) {
       const d: Record<string, unknown> = isObj(o.derived) ? o.derived : {}
@@ -151,7 +157,7 @@ function derivedOf(d: PanelDerived, columns: readonly string[], values: readonly
   return Number.isFinite(v) ? v : null
 }
 
-export type TableLine = { name: string; values: (number | null)[]; derived: number | null }
+export type TableLine = { name: string; values: (number | null)[]; derived: number | null; blank?: boolean[] }
 // The table's rows with their derived cell, then the total. A column's total adds its measured values; the derived
 // total shows only when both of its columns are measured in full, so it never compares unlike sums.
 export function tableLines(p: Panel): { rows: TableLine[]; total: TableLine | null } {
@@ -164,8 +170,12 @@ export function tableLines(p: Panel): { rows: TableLine[]; total: TableLine | nu
     return got.length === 0 ? null : got.reduce((a, b) => a + b, 0)
   })
   const full = (c: string) => raw.every(r => (r.values[columns.indexOf(c)] ?? null) !== null)
-  const total = line('Total', sums)
-  return { rows: raw.map(r => line(r.name, r.values)), total: p.total === false ? null : d !== null && full(d.from) && full(d.to) ? total : { ...total, derived: null } }
+  const only = Array.isArray(p.total) ? p.total : null
+  const summed = (c: string) => only === null || only.includes(c)
+  const total = line('Total', sums.map((v, k) => (summed(columns[k] ?? '') ? v : null)))
+  const blank = columns.map(c => !summed(c))
+  const shown = d !== null && full(d.from) && full(d.to) && summed(d.from) && summed(d.to)
+  return { rows: raw.map(r => line(r.name, r.values)), total: p.total === false ? null : { ...total, derived: shown ? total.derived : null, ...(only === null ? {} : { blank }) } }
 }
 
 // How many things are in each state, the states with none left out: "2 up · 1 down".

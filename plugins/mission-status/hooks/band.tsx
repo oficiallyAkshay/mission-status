@@ -439,7 +439,7 @@ export function registerBand(on: On): void {
           const row = (x: (typeof rows)[number], k: string, strong?: boolean) => {
             const verdict = verdictOf(p.better, x.derived)
             return line(x.name, [
-              ...x.values.map((v, j) => cell(figure(v), `${k}-${j}`, 'text', strong)),
+              ...x.values.map((v, j) => cell(x.blank?.[j] === true ? '' : figure(v), `${k}-${j}`, 'text', strong)),
               derived === null ? null : cell(`${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : verdict === 'better' ? ' ✓' : ' ✕'}`, `${k}-derived`, verdict === 'better' ? 'success' : verdict === 'worse' ? 'error' : 'text', strong),
             ], k, strong)
           }
