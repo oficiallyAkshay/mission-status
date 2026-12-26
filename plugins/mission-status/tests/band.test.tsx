@@ -273,3 +273,23 @@ test('a table sent with total false shows no Total row in the goal row', async (
   expect(texts.includes('Total')).toBe(false)
   expect(texts.includes('14')).toBe(false)
 })
+
+test('a table sent with a list of total columns sums only those in the goal row', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({
+    tool: GOALS_TOOL,
+    goals: [{ name: 'Gates', left: 2, of: 4 }],
+    panels: [{ id: 'gate', kind: 'table', title: 'Gate Minutes', better: 'lower', total: ['Runs', 'Fails'], columns: ['Before', 'After', 'Runs', 'Fails'], derived: { name: 'Median saved', from: 'Before', to: 'After', op: 'difference' }, rows: [{ name: 'Unit', values: [10, 6, 20, 1] }, { name: 'Lint', values: [4, 3, 21, 0] }] }],
+  } as never)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 80 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  expect(texts.includes('Total')).toBe(true)
+  expect(texts.includes('41')).toBe(true)
+  expect(texts.includes('-5 ✓')).toBe(false)
+  expect(texts.includes('14')).toBe(false)
+})

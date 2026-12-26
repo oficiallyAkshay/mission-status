@@ -290,3 +290,8 @@ test('a watch line after a line longer than one 256 KiB read reaches the pane', 
   expect(w.row()?.hits).toBe(1)
   expect(w.row()?.last).toBe('next')
 })
+
+test('a table total naming a column that does not exist is refused', async ($, on) => {
+  await boot($, on)
+  expect(JSON.stringify(await send($, { panels: [{ id: 'bad', kind: 'table', columns: ['A'], rows: [{ name: 'r', values: [1] }], total: ['Nope'] }] }))).toMatch(/not one of the columns/)
+})
