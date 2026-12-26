@@ -152,7 +152,7 @@ run; on_case "installed copy on in one project only" "$ID" local
 said "$P" && ok "project install: names the project" || no "project install: project not named"
 fresh; mkdir "$T/root"; record "$ID" "$USER_ROW"; mv "$REC" "$T/root/"
 run CLAUDE_CODE_PLUGIN_CACHE_DIR="$T/root"; on_case "record in a moved plugins folder"
-fresh; mkdir -p "$T/home/.claude/plugins"; record "$ID" "$USER_ROW"; mv "$REC" "$T/home/.claude/plugins/"
+fresh; mkdir -p "$HOME/.claude/plugins"; record "$ID" "$USER_ROW"; mv "$REC" "$HOME/.claude/plugins/"
 run CLAUDE_CONFIG_DIR=; on_case "record in the home config folder"
 
 fresh; record "$ID" "$USER_ROW"; settings "$C/settings.json" "$ID" false
