@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the checks on the plugin: validate, type-check, tests, site copy, drawing code, version. Output streams and is kept in /tmp (LOG overrides).
+# Runs the checks on the plugin: validate, type-check, site copy, drawing code, version. The plugin's tests run in CI; WITH_TESTS=1 runs them here too. Output streams and is kept in /tmp (LOG overrides).
 # The tests step shows the counts and the failures; tests/plugin.test.sh keeps the engine's full output in .test-log/.
 # The version steps read main from the remote named origin and, for a new version, the open pull requests through gh.
 # Exits non-zero when any step fails, and when the type-check cannot run (it never skips to a pass).
@@ -37,8 +37,12 @@ version_at() { git show "$1:$2/.claude-plugin/plugin.json" | node -p 'JSON.parse
   else
     echo "type-check FAILED: engine types not found. Looked in:"; printf '  %s\n' "${TYPE_PLACES[@]}"; echo "Set CC_TYPES to the engine's claude-code.d.ts, or DEV_MODS to the dev-mods session folder."; FAIL=1
   fi
-  echo "[$(date -u +%FT%TZ)] tests (waits while another check runs its tests)"
-  CLAUDE_BIN="$CLAUDE" bash ../../tests/plugin.test.sh || { echo "tests FAILED"; FAIL=1; }
+  if [ -n "$WITH_TESTS" ]; then
+    echo "[$(date -u +%FT%TZ)] tests (waits while another check runs its tests)"
+    CLAUDE_BIN="$CLAUDE" bash ../../tests/plugin.test.sh || { echo "tests FAILED"; FAIL=1; }
+  else
+    echo "[$(date -u +%FT%TZ)] tests not run here: CI runs them (WITH_TESTS=1 runs them)"
+  fi
   # The site keeps a built copy of the drawing code; CI fails when it is stale.
   echo "[$(date -u +%FT%TZ)] site copy"
   if (cd ../.. && node site/build.mjs >/dev/null 2>&1 && git diff --quiet -- site/vendor/bars.js); then echo "site copy current"; else echo "site copy FAILED: build failed or site/vendor/bars.js changed: commit it"; FAIL=1; fi
@@ -84,7 +88,7 @@ version_at() { git show "$1:$2/.claude-plugin/plugin.json" | node -p 'JSON.parse
     done
   fi
   [ "$FAIL" -eq 0 ] && RESULT=passed || RESULT=FAILED
-  echo "check $RESULT; full test log: $(cd ../.. && pwd)/.test-log/plugin-test.log"
+  echo "check $RESULT${WITH_TESTS:+; full test log: $(cd ../.. && pwd)/.test-log/plugin-test.log}"
   [ "$FAIL" -eq 0 ]
 } 2>&1 | tee "$LOG"
 exit $?
