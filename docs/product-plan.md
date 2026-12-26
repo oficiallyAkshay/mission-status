@@ -80,7 +80,7 @@ Status words and items update as small patches. Tests measure the tokens of each
 ## Success measures (first 30 days)
 | Measure | Definition | Target |
 |---|---|---|
-| Progress asks | Prompts sorted as progress questions by a fixed, published, local word list, per real-work session, followed over time. No holdback and no comparison group (owner, 2026-11-25). Event: `progress_ask` (yes or no) | falls over time |
+| Progress asks | Prompts sorted as progress questions by a fixed, published, local word list, per real-work session, followed over time. No holdback and no comparison group (decided 2026-11-25). Event: `progress_ask` (yes or no) | falls over time |
 | Adoption | Share of real-work sessions (by tool calls after the start) that show a pane; sessions the person never starts are not counted. Events: `session_real_work`, `pane_shown` | 80% |
 | Usage | Installs (unique `distinct_id`; one install is one device), sessions that showed the pane (`pane_shown`), projects tracked (unique `project_id` per install, from `project_tracked`), pull requests tracked (unique `pr_id` per install, from `pr_tracked`) | followed, no target |
 | Accuracy | Share of agent updates whose current stage holds the open task-list step; the device computes it and sends yes or no. Event: `update_accuracy` | 90% |
