@@ -67,13 +67,15 @@ mkdir -p "$T/dev/mission-status/.claude-plugin/types/claude-code"; echo 'declare
 
 run() { # run <name> <env assignments...>; sets RC and the log in $T/log
   rm -f "$T/log"
-  env -u CC_TYPES -u DEV_MODS -u FAKE_FAIL PATH="$T/bin:$PATH" CLAUDE_BIN="$T/bin/claude" LOG="$T/log" TEST_LOCK="$T/lock" "${@}" bash "$S/scripts/check.sh" > "$T/out" 2>&1
+  env -u CC_TYPES -u DEV_MODS -u FAKE_FAIL WITH_TESTS=1 PATH="$T/bin:$PATH" CLAUDE_BIN="$T/bin/claude" LOG="$T/log" TEST_LOCK="$T/lock" "${@}" bash "$S/scripts/check.sh" > "$T/out" 2>&1
   RC=$?
 }
 git -C "$S" checkout -q -- site/vendor/bars.js
 
 run CC_TYPES="$T/types.d.ts"
 [ $RC -eq 0 ] && ok "all steps pass: exit 0" || no "all steps pass: exit $RC"
+run CC_TYPES="$T/types.d.ts" WITH_TESTS= FAKE_FAIL=tests
+[ $RC -eq 0 ] && grep -q "tests not run here" "$T/out" && ok "without WITH_TESTS the tests are left to CI" || no "without WITH_TESTS: exit $RC"
 for step in validate types tests site-build site-stale; do
   git -C "$S" checkout -q -- site/vendor/bars.js
   run CC_TYPES="$T/types.d.ts" FAKE_FAIL=$step
