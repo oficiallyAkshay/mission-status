@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="A tall stack of twelve widgets is cut to about fourteen lines, with the rest folded into a line that reads plus 5 more widgets">
+  <defs>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#d9d6cf"/></pattern>
+  </defs>
+  <rect width="640" height="400" fill="#faf9f6"/>
+  <rect width="640" height="400" fill="url(#dots)"/>
+  <rect x="60" y="24" width="520" height="40" rx="8" fill="#ffffff" stroke="#c9c5bc"/>
+  <text x="80" y="49" font-family="sans-serif" font-size="12" fill="#6b675f">Chat</text>
+  <rect x="60" y="76" width="520" height="300" rx="10" fill="#ffffff" stroke="#c9c5bc"/>
+  <text x="80" y="100" font-family="sans-serif" font-size="12" font-weight="600" fill="#2b2a27">Goal row, at most about 14 lines</text>
+  <rect x="80" y="112" width="480" height="40" rx="6" fill="#f3f1ec" stroke="#c9c5bc"/>
+  <text x="94" y="137" font-family="sans-serif" font-size="10" fill="#2b2a27">Progress   68%</text>
+  <rect x="80" y="160" width="480" height="64" rx="6" fill="#f3f1ec" stroke="#c9c5bc"/>
+  <text x="94" y="180" font-family="sans-serif" font-size="10" fill="#6b675f">Table</text>
+  <text x="94" y="197" font-family="sans-serif" font-size="10" fill="#2b2a27">Write docs   Sam   12</text>
+  <text x="94" y="213" font-family="sans-serif" font-size="10" fill="#2b2a27">Fix tests   Lee   30</text>
+  <rect x="80" y="232" width="480" height="24" rx="6" fill="#f3f1ec" stroke="#c9c5bc"/>
+  <text x="94" y="248" font-family="sans-serif" font-size="10" fill="#2b2a27">Counter: 42   (one line)</text>
+  <rect x="80" y="264" width="480" height="24" rx="6" fill="#f3f1ec" stroke="#c9c5bc"/>
+  <text x="94" y="280" font-family="sans-serif" font-size="10" fill="#2b2a27">Board: 3 To do, 2 Doing   (one line)</text>
+  <rect x="80" y="304" width="480" height="32" rx="6" fill="#fdf1e3" stroke="#d9822b"/>
+  <text x="94" y="324" font-family="sans-serif" font-size="12" font-weight="600" fill="#2b2a27">+ 5 more widgets</text>
+  <text x="80" y="360" font-family="sans-serif" font-size="10" fill="#6b675f">Below 60 cells: one widget per line, a table becomes short blocks, no figure dropped</text>
+</svg>
