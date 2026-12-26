@@ -72,7 +72,7 @@ The plugin checks this repository's latest release at start and every six hours,
 scripts/check.sh
 ```
 
-The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), runs the tests, and checks the site copy and the drawing code. It also checks that each changed plugin's version moved up and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
+The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), and checks the site copy and the drawing code. CI runs the tests on every pull request; `WITH_TESTS=1 scripts/check.sh` runs them on your machine too. It also checks that each changed plugin's version moved up and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
 
 To see the pane while you work, copy the plugin into a session's mods folder with `scripts/sync-dev.sh <folder>`. The desktop app reloads it when the turn ends.
 
