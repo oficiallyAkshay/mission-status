@@ -29,7 +29,7 @@ const now = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
 export const METER_MIN_COLUMNS = 56
 // Below this many cells the widgets stack one to a line and a table turns into short blocks, one per row.
 export const NARROW_COLUMNS = 60
-// The widgets draw at most this many lines under the goals, the blank lines between them and the "more widgets" line included.
+// The widgets draw at most this many lines under the goals, the blank lines included.
 export const ROW_MAX_LINES = 14
 const METER_COLUMNS = 11
 const COUNT_COLUMNS = 10
@@ -85,7 +85,7 @@ export function tableBlocks(p: Panel): { name: string; text: string; strong: boo
     if (derived !== null) parts.push(`${derived.name} ${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : verdict === 'better' ? ' ✓' : ' ✕'}`)
     return { name: x.name, text: parts.join(' · '), strong }
   }
-  return [...rows.map(x => block(x, false)), ...(rows.length > 1 ? [block(total, true)] : [])]
+  return [...rows.map(x => block(x, false)), ...(rows.length > 1 && total !== null ? [block(total, true)] : [])]
 }
 
 // The one line a collapsed widget keeps beside its title.
@@ -103,34 +103,33 @@ export function widgetSummary(p: Panel): string {
   return `${n} ${n === 1 ? 'row' : 'rows'}`
 }
 
-// How many lines a widget takes drawn whole: its title, then its figures.
-function widgetHeight(p: Panel, narrow: boolean): number {
+// How many lines a widget takes drawn whole: its title, then its figures. A narrow table block is a name line and a
+// figure line that wraps inside the row's side padding, so it counts the rows it wraps to.
+export function widgetHeight(p: Panel, columns: number): number {
   if (p.kind === 'counter') return 1 + (counterWords(p).change === null ? 1 : 2)
   if (p.kind === 'progress') return 1 + progressWords(p).length
   if (p.kind === 'board') return 1 + (p.things ?? []).length + (boardTotal(p) === '' ? 0 : 1)
-  const blocks = (p.rows ?? []).length + ((p.rows ?? []).length > 1 ? 1 : 0)
-  return narrow ? 1 + 2 * blocks : 2 + blocks
+  if (columns >= NARROW_COLUMNS) return 2 + tableLines(p).rows.length + (tableLines(p).total !== null && (p.rows ?? []).length > 1 ? 1 : 0)
+  const room = Math.max(1, columns - 2)
+  return 1 + tableBlocks(p).reduce((n, x) => n + 1 + Math.max(1, Math.ceil(x.text.length / room)), 0)
 }
 
 export type WidgetGroup = { panels: Panel[]; collapsed: boolean; height: number }
-// The widget lines the row draws: each line drawn whole while the lines left allow, else collapsed to one line, and
-// what still does not fit in ROW_MAX_LINES is folded into "+ N more widgets" (more counts the widgets folded).
-export function rowWidgetPlan(panels: readonly Panel[], columns: number): { lines: WidgetGroup[]; more: number } {
-  const narrow = columns < NARROW_COLUMNS
-  const groups = rowWidgetLines(panels, narrow)
-  const count = (n: number) => groups.slice(n).reduce((k, g) => k + g.length, 0)
-  // The row puts a blank line between its parts, so each widget line and the "more" line cost one line more.
-  const shown = groups.length * 2 <= ROW_MAX_LINES ? groups.length : Math.floor(ROW_MAX_LINES / 2) - 1
-  let spare = ROW_MAX_LINES - shown * 2 - (shown < groups.length ? 2 : 0)
-  const lines = groups.slice(0, shown).map(g => {
-    const whole = Math.max(...g.map(p => widgetHeight(p, narrow)))
-    if (whole - 1 <= spare) {
-      spare -= whole - 1
-      return { panels: g, collapsed: false, height: whole }
-    }
-    return { panels: g, collapsed: true, height: 1 }
+// The lines the widget block draws: a blank line above it, a collapsed widget one line, a whole widget its height, and a
+// blank line after each whole widget that has another below it.
+export function planHeight(lines: readonly WidgetGroup[]): number {
+  return (lines.length === 0 ? 0 : 1) + lines.reduce((n, l, k) => n + l.height + (l.collapsed || k === lines.length - 1 ? 0 : 1), 0)
+}
+// Every widget line starts collapsed, so each shows its title and summary (at most MAX_PANELS lines, which fit the cap);
+// the lines left in ROW_MAX_LINES then open, in order, to their whole size.
+export function rowWidgetPlan(panels: readonly Panel[], columns: number): WidgetGroup[] {
+  const lines: WidgetGroup[] = rowWidgetLines(panels, columns < NARROW_COLUMNS).map(g => ({ panels: g, collapsed: true, height: 1 }))
+  lines.forEach((l, k) => {
+    const whole = { ...l, collapsed: false, height: Math.max(...l.panels.map(p => widgetHeight(p, columns))) }
+    const tried = lines.map((x, j) => (j === k ? whole : x))
+    if (planHeight(tried) <= ROW_MAX_LINES) lines[k] = whole
   })
-  return { lines, more: count(shown) }
+  return lines
 }
 
 // The goal the live line sits under: each goal the agent marked active, else the first goal with items left.
@@ -515,13 +514,14 @@ export function registerBand(on: On): void {
             ) : null}
           </Box>
         ))}
-        {plan.lines.map(line => (
-          <Box key={`row-panels-${line.panels.map(p => p.id).join('-')}`} flexDirection="row" columnGap={2} alignItems="flex-start">
-            {line.panels.map(p => widget(p, p.kind === 'progress' || p.kind === 'table' || line.panels.length === 1 ? '100%' : '48%', line.collapsed))}
+        {plan.length === 0 ? null : (
+          <Box flexDirection="column">
+            {plan.map((line, k) => (
+              <Box key={`row-panels-${line.panels.map(p => p.id).join('-')}`} flexDirection="row" columnGap={2} alignItems="flex-start" marginBottom={line.collapsed || k === plan.length - 1 ? 0 : 1}>
+                {line.panels.map(p => widget(p, p.kind === 'progress' || p.kind === 'table' || line.panels.length === 1 ? '100%' : '48%', line.collapsed))}
+              </Box>
+            ))}
           </Box>
-        ))}
-        {plan.more === 0 ? null : (
-          <Text size="caption" color="subtle">{`+ ${plan.more} more ${plan.more === 1 ? 'widget' : 'widgets'}`}</Text>
         )}
         <Box justifyContent="flex-end">
           <Text size="caption" color="subtle">
