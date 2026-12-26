@@ -1,0 +1,18 @@
+{
+  "badge": "1,559 (7d) \u2022 6,684 (all-time)",
+  "last7": 1559,
+  "last7_short": "1,559",
+  "metric": "clones",
+  "repo": "oficiallyAkshay/mission-status",
+  "schema": 1,
+  "since": "2026-11-12",
+  "total": 6684,
+  "total_short": "6,684",
+  "updated": "2026-12-26",
+  "window": {
+    "count": 1868,
+    "days": 14,
+    "uniques": 307
+  },
+  "window_short": "1,868"
+}
