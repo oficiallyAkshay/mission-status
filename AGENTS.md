@@ -51,7 +51,7 @@ Read this before the first look change: a headless browser shows none of it. A t
 
 ## Pull requests
 
-- Raise the `version` of each plugin you change above its version on main, except for a change to its tests alone. Each plugin has its own version in its own `.claude-plugin/plugin.json`. CI checks both plugins, and `scripts/check.sh` also fails when another open pull request claims the same version of a plugin. The required check runs on the branch brought up to date with main.
+- Raise the `version` of each plugin you change above its version on main, except for a change to its tests alone. Each plugin has its own version in its own `.claude-plugin/plugin.json`. CI checks both plugins, and `scripts/check.sh` also fails when another open pull request claims the same version of a plugin. A branch does not have to be up to date with main to merge, so look at the version on main again before you merge.
 - One behaviour change, one named test that fails without it.
 - Keep `docs/telemetry.md` in step with every metrics field.
 - Write plain English. Put no secrets, personal names or local paths in the repository.
