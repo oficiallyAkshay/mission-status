@@ -137,7 +137,7 @@ if command -v lockf >/dev/null; then HOLD=(lockf -k "$T/lock"); else HOLD=(flock
 until [ -f "$T/held" ]; do sleep 0.1; done
 rm -rf "$S/.test-log"
 CLAUDE_BIN="$T/bin/claude" TEST_LOCK="$T/lock" bash "$S/tests/plugin.test.sh" > "$T/waited" 2>&1 & WAITER=$!
-for i in $(seq 1 100); do grep -q "waiting" "$T/waited" && break; kill -0 $WAITER 2>/dev/null || break; sleep 0.1; done
+for _ in $(seq 1 100); do grep -q "waiting" "$T/waited" && break; kill -0 $WAITER 2>/dev/null || break; sleep 0.1; done
 grep -q "waiting" "$T/waited" && [ ! -f "$TLOG" ] && ok "a held lock: the runner says that it waits, and writes no log" || no "a held lock: $(cat "$T/waited")"
 touch "$T/go"; wait $HOLDER
 wait $WAITER && grep -q "700 pass" "$T/waited" && ok "a freed lock: the runner runs" || no "a freed lock: the runner did not run"

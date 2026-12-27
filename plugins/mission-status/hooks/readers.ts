@@ -18,19 +18,19 @@ const nowAtom = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
 // Each pull request is read at most once a minute, whether the pane shows or not; a merged or closed one is not read
 // again. A rate-limited reply stops every GitHub read for a while:
 // 60 s after one, 120 s after two, and so on, up to 10 minutes.
-export const PR_MS = 60_000
+const PR_MS = 60_000
 // A pull request whose CI runs is read this often, so its card shows the CI live.
-export const CI_MS = 15_000
-export const GH_MAX_MS = 10 * 60_000
+const CI_MS = 15_000
+const GH_MAX_MS = 10 * 60_000
 // The pane counts as open when it was drawn within this long.
-export const PANE_OPEN_MS = 30_000
+const PANE_OPEN_MS = 30_000
 
 // A session with no open turn and nothing seen for this long, and no CI running, is idle: its tick reads no GitHub. The next turn's tick reads again.
-export const IDLE_MS = 10 * 60_000
+const IDLE_MS = 10 * 60_000
 
 // The backoff keeps its own 30 s base: one rate-limited reply waits 60 s, then 120 s, never more than 10 minutes.
 const BACKOFF_BASE_MS = 30_000
-export const backoffMs = (failures: number) => Math.min(GH_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(1, failures))
+const backoffMs = (failures: number) => Math.min(GH_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(1, failures))
 
 // git runs in any folder the session opens: a repository's own config must not start a program (fsmonitor, an
 // external diff or a text conversion), and a read takes no optional lock.
@@ -186,13 +186,13 @@ export function summaryOf(body: string): string {
   return two.length > 280 ? `${two.slice(0, 279)}…` : two
 }
 // What the item chip shows of a record.
-export const itemCiOf = (r: PrRecord): ItemCi => ({ state: r.ci, start: r.ciStart ?? null, end: r.ciEnd ?? null, mergedAt: r.mergedAt, pr: r.state, url: r.url === '' ? null : r.url })
+const itemCiOf = (r: PrRecord): ItemCi => ({ state: r.ci, start: r.ciStart ?? null, end: r.ciEnd ?? null, mergedAt: r.mergedAt, pr: r.state, url: r.url === '' ? null : r.url })
 // A merged or closed pull request does not change again: it is not read again.
 // The record's shape version: a record from an older version is read once more, even when merged or closed, so it gains
 // the fields added since (summary, commits, checks).
 // 3: the card's facts (lines, files, review, base, opened time, commit times, check times).
-export const REC_V = 3
-export const prFinal = (r: PrRecord | undefined) => r !== undefined && (r.v ?? 0) >= REC_V && (r.state === 'merged' || r.state === 'closed' || r.mergedAt !== null)
+const REC_V = 3
+const prFinal = (r: PrRecord | undefined) => r !== undefined && (r.v ?? 0) >= REC_V && (r.state === 'merged' || r.state === 'closed' || r.mergedAt !== null)
 
 // The CI of one pull request: running while any check runs, else failing or passing, with the first start and the
 // last finish of its checks.
@@ -264,7 +264,7 @@ const RUN_FIELDS = 'databaseId,workflowDatabaseId,workflowName,status,conclusion
 const FAILED_RUN = ['failure', 'timed_out', 'startup_failure']
 // Merges one gh run list reply (newest first) into the kept runs. A cancelled or skipped run says nothing, so the run
 // before it stays; a run started again keeps its id and time, so its new result replaces the old one.
-export function mergeRuns(old: LiveRuns, rows: Record<string, unknown>[], main: string): LiveRuns {
+function mergeRuns(old: LiveRuns, rows: Record<string, unknown>[], main: string): LiveRuns {
   const counted = rows.filter(
     r => !String(r.event ?? '').startsWith('pull_request') && (r.headBranch === main || /\bpages\b/i.test(String(r.workflowName ?? ''))) && (when(r.createdAt) ?? 0) > old.from,
   )
@@ -298,7 +298,7 @@ async function readRuns($: EngineInterface, old: LiveRuns): Promise<{ runs: Live
 // One pass of the PR reads, apart from the helpers poll: every pull request due is read at once, in parallel.
 // No gh call at all in a headless session or before the person's start. A failed read keeps the last record.
 // force: a new pull request or an agent update came; the pass runs now, and still reads each one at most once a minute.
-export async function pollPrs($: EngineInterface, force = false): Promise<void> {
+async function pollPrs($: EngineInterface, force = false): Promise<void> {
   if (prBusy) {
     if (force) prAgain = true
     return

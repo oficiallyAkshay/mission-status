@@ -1,0 +1,6 @@
+{
+  "ignore": ["**/node_modules/**", "plugins/mission-status-live/live/**", "site/vendor/**", "**/package-lock.json"],
+  "reporters": ["json"],
+  "gitignore": true,
+  "silent": true
+}

@@ -73,7 +73,7 @@ export function mergeAll(s: NonNullable<Summary>, steps: Task[], facts: Facts): 
 // One list in the work's order: the agent's items keep the order it sent; each task-list step goes among them by time.
 // A done step goes before the first top-level item of its stage that is not done or was done after it; any other
 // step goes before the first top-level item not yet done that appeared after it. A step with no time goes last.
-export function interleave(items: Item[], fromSteps: Item[]): Item[] {
+function interleave(items: Item[], fromSteps: Item[]): Item[] {
   const out = [...items]
   for (const t of fromSteps) {
     const top = (x: Item) => x.phase === t.phase && x.parent == null && !x.id?.startsWith('task:')
@@ -93,7 +93,7 @@ export function interleave(items: Item[], fromSteps: Item[]): Item[] {
 // never enough: "Run tests" must not tick "Write tests". Any stage counts: a step is slotted in the stage that ran when
 // it first appeared, and the agent's item for the same work may sit in a later one; an item in the step's own stage wins
 // a tie. A step with no match stays its own row.
-export function bindSteps(items: Item[], steps: Task[]): Map<Task, Item> {
+function bindSteps(items: Item[], steps: Task[]): Map<Task, Item> {
   const out = new Map<Task, Item>()
   const norm = (t: string) => t.trim().toLowerCase()
   for (const t of steps) {
@@ -111,7 +111,7 @@ export function bindSteps(items: Item[], steps: Task[]): Map<Task, Item> {
 
 // What decides an item: its claim (the agent's word, a mark or a closing fact, already merged), the set of its
 // children's statuses, its dependency's status ('none' when it waits for nothing), and three facts.
-export type ItemInput = {
+type ItemInput = {
   claim: 'now' | 'next' | 'done' | 'failed' | 'needs'
   // Its prerequisite (its wait, or the sibling sent before it unless it is parallel) is not done, or a parent's is not.
   blocked: boolean
@@ -121,7 +121,7 @@ export type ItemInput = {
   live: boolean
   hosting: boolean
 }
-export type RuleOut<S = NodeStatus> = { status: S; why: 'child' | 'dependency' | 'gate' | null }
+type RuleOut<S = NodeStatus> = { status: S; why: 'child' | 'dependency' | 'gate' | null }
 
 // I1 failed: the agent says so, or its own open pull request's checks fail.
 // I1a needs: the agent says it waits on the person, or a child does (derive counts a wait at any depth below as a
@@ -154,7 +154,7 @@ export function itemRule(i: ItemInput): RuleOut {
 // What decides a stage: the set of its items' statuses, its gates as the agent claims them ('none' when it has none),
 // where it stands against the stage number, and whether a turn runs. passed: before the current stage and not active.
 // active: the current stage or one sent as active. ahead: after. Past the last stage, every stage counts as passed.
-export type StageInput = { items: readonly NodeStatus[]; gates: 'none' | 'met' | 'unmet'; position: 'passed' | 'active' | 'ahead'; live: boolean }
+type StageInput = { items: readonly NodeStatus[]; gates: 'none' | 'met' | 'unmet'; position: 'passed' | 'active' | 'ahead'; live: boolean }
 
 // S1 needs: an item waits on the person, whatever else runs.  S2 running: an item runs.  S3 failed: an item failed.
 // S4 its work is finished: done when its gates are met; else open, waiting for the gate. Finished means it has items
@@ -174,7 +174,7 @@ export function stageRule(i: StageInput): RuleOut<StageStatus> {
 }
 
 // What the agent claims of a gate: met by a word (met, yes, done, approved, merged, passed) or by x of y reached.
-export const claimMet = (c: Count) =>
+const claimMet = (c: Count) =>
   c.text !== undefined ? /^(met|yes|done|approved|merged|passed)$/i.test(c.text) : c.m !== undefined && c.n !== undefined && c.n >= c.m
 
 export type Derived = {

@@ -129,21 +129,21 @@ export function panelGates(panels: readonly Panel[], phases: readonly string[]):
   })
 }
 
-export const NO_VALUE = '–'
+const NO_VALUE = '–'
 // A value, to two decimals at most; a change carries its sign.
 export const figure = (v: number | null): string => (v === null ? NO_VALUE : (Math.round(v * 100) / 100 || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }))
 export const change = (v: number | null): string => (v !== null && figure(v) !== '0' && v > 0 ? `+${figure(v)}` : figure(v))
 
 // Good or bad by the panel's own word; null for no word, no value or no change.
-export type Verdict = 'better' | 'worse' | null
+type Verdict = 'better' | 'worse' | null
 export const verdictOf = (better: Panel['better'], v: number | null): Verdict =>
   better === null || v === null || v === 0 ? null : v > 0 === (better === 'higher') ? 'better' : 'worse'
 
-export const counterChange = (p: Panel): number | null => (p.value == null || p.prev == null || p.value === p.prev ? null : p.value - p.prev)
+const counterChange = (p: Panel): number | null => (p.value == null || p.prev == null || p.value === p.prev ? null : p.value - p.prev)
 
 // A share in whole percent; 100 only when it is all done.
 export const percentOf = (n: number, m: number): number => Math.max(0, Math.min(100, Math.floor((n / m) * 100)))
-export const progressTotal = (p: Panel): { n: number; m: number } => ({
+const progressTotal = (p: Panel): { n: number; m: number } => ({
   n: (p.parts ?? []).reduce((sum, x) => sum + (x.n ?? 0), 0),
   m: (p.parts ?? []).reduce((sum, x) => sum + x.m, 0),
 })
@@ -199,7 +199,7 @@ export function counterWords(p: Panel): { value: string; change: string | null; 
 }
 
 // A progress widget's lines: each part, then the total when there is more than one part ("3 of 4 · 75%").
-export type ProgressLine = { name: string; text: string; n: number; m: number; isTotal: boolean }
+type ProgressLine = { name: string; text: string; n: number; m: number; isTotal: boolean }
 export function progressWords(p: Panel): ProgressLine[] {
   const parts = p.parts ?? []
   const done = (n: number | null, m: number) => (n === null ? `${NO_VALUE} of ${figure(m)}` : `${figure(n)} of ${figure(m)} · ${percentOf(n, m)}%`)
@@ -212,10 +212,10 @@ export function progressWords(p: Panel): ProgressLine[] {
 }
 
 // A status board's states: the word, and the icon and color both views draw beside it. A color never stands alone.
-export const BOARD_LOOK = {
+const BOARD_LOOK = {
   up: { icon: 'passing', color: 'success', word: 'Up' },
   degraded: { icon: 'running', color: 'warning', word: 'Degraded' },
   down: { icon: 'failing', color: 'error', word: 'Down' },
 } as const
-export const NOT_MEASURED = { icon: 'none', color: undefined, word: 'Not measured' } as const
+const NOT_MEASURED = { icon: 'none', color: undefined, word: 'Not measured' } as const
 export const boardWords = (p: Panel) => (p.things ?? []).map(x => ({ name: x.name, ...(x.state === null ? NOT_MEASURED : BOARD_LOOK[x.state]) }))

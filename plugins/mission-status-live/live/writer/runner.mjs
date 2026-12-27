@@ -7,7 +7,7 @@ import { writerEnv } from './guard.mjs'
 import { buildPrompt } from './prompts.mjs'
 import { checkResult } from './validate.mjs'
 
-export const RUN_LIMIT_MS = 90_000
+const RUN_LIMIT_MS = 90_000
 const MAX_OUTPUT = 512 * 1024
 
 // The prompt goes on standard input. Only the Claude command is checked; the other two follow their docs.
@@ -18,7 +18,7 @@ export const CLI = {
 }
 
 // Resolves { ok: true, text } or { ok: false, error }; never rejects.
-export function runCli(prompt, { app = 'claude', command = CLI[app], cwd, env = process.env, limitMs = RUN_LIMIT_MS } = {}) {
+function runCli(prompt, { app = 'claude', command = CLI[app], cwd, env = process.env, limitMs = RUN_LIMIT_MS } = {}) {
   return new Promise(resolve => {
     if (!command) return resolve({ ok: false, error: `no writer command for app ${app}` })
     const child = spawn(command[0], command.slice(1), { cwd, env: writerEnv(env), stdio: ['pipe', 'pipe', 'pipe'] })

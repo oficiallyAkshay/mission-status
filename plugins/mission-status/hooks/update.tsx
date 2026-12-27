@@ -12,7 +12,7 @@ import { UPDATED_SHOWN_MS } from './update-line'
 // repository is public. MISSION_STATUS_RELEASES_URL points the check at a local stand-in for a live test.
 export const RELEASES_URL = 'https://api.github.com/repos/oficiallyAkshay/mission-status/releases/latest'
 export const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
-export const MAX_FAILURES = 3
+const MAX_FAILURES = 3
 export const RELOAD_LIMIT_MS = 2 * 60_000
 const PLUGIN = 'mission-status'
 const CLI_TIMEOUT_MS = 180_000
@@ -28,7 +28,7 @@ const updateState = atom({ plugin: 'mission-status', key: 'updateState' } as con
 const autoUpdate = atom({ plugin: 'mission-status', key: 'autoUpdate' } as const, null as boolean | null)
 export const AUTO_KEY = 'autoUpdate'
 
-export async function isAutoUpdateOn($: EngineInterface): Promise<boolean> {
+async function isAutoUpdateOn($: EngineInterface): Promise<boolean> {
   const v = await read($, autoUpdate)
   if (v !== null) return v
   return (await fromStore($, AUTO_KEY)) !== false
@@ -139,7 +139,7 @@ function base(s: UpdateState) {
 
 // The check: at session start and every 6 hours. A newer release installs at once when no turn runs, else when the
 // turn ends. A failed check is quiet and counts as no failure.
-export async function autoCheck($: EngineInterface): Promise<void> {
+async function autoCheck($: EngineInterface): Promise<void> {
   if (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')) return
   const me = await (install ??= readInstall($))
   if (!me.market) return void (await set($, s => ({ ...base(s), phase: 'folder' })))
@@ -193,7 +193,7 @@ async function fail($: EngineInterface, version: string | null) {
 }
 
 // Installs the pending release: the marketplace first (without it `plugin update` finds nothing new), then the plugin.
-export async function installUpdate($: EngineInterface): Promise<void> {
+async function installUpdate($: EngineInterface): Promise<void> {
   if (isInTurn || isRunning || !isDue) return
   // Claimed before the first await, so a second call (a double press) that starts while these reads run stops above.
   isRunning = true
@@ -245,7 +245,7 @@ async function reloadPlugins($: EngineInterface) {
 
 // After a load: a reload that brought the new version shows "Updated to"; one that brought the old version back is a
 // failure; a step the old code left half done starts over.
-export async function settle($: EngineInterface): Promise<void> {
+async function settle($: EngineInterface): Promise<void> {
   const me = await (install ??= readInstall($))
   const now = await $.clock.now()
   const s = await read($, updateState)

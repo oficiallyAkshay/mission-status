@@ -13,7 +13,7 @@ export const ORGANISMS = [
   'Checklist', 'Hypotheses', 'DecisionRows',
 ] as const
 
-export type ComponentName =
+type ComponentName =
   | (typeof BASIC)[number] | (typeof ATOMS)[number] | (typeof MOLECULES)[number] | (typeof ORGANISMS)[number]
 
 // Status words every component shares, so one StatusIcon reads everywhere.
@@ -27,7 +27,7 @@ export const PANE_STATUS: Record<string, Status> = {
 }
 
 // Each component module in live/catalog/ exports this beside its A2UI catalog entry.
-export interface CatalogEntryMeta {
+interface CatalogEntryMeta {
   name: ComponentName
   level: 'basic' | 'atom' | 'molecule' | 'organism'
   // One sentence for the writer prompt: what the component is for, when to pick it.

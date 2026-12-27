@@ -44,7 +44,7 @@ export function decisionRow(r) {
 }
 
 // A check (a CI job, a test, a gate): its name, its time and its first failing line.
-export function checkRow(r) {
+function checkRow(r) {
   return n('li', `ms-item ms-check-row ms-item-${r.status ?? 'open'}`, [
     statusIcon(r.status),
     n('span', 'ms-label', [text(r.label)]),
@@ -59,7 +59,7 @@ function itemsOf(items) {
   return n('ul', 'ms-lines', list(items).map(i => n('li', '', [text(i.text), list(i.items).length ? itemsOf(i.items) : null])))
 }
 
-export function timelineEntry(p) {
+function timelineEntry(p) {
   const at = Number.isFinite(p.at) ? new Date(p.at) : null
   const head = [
     n('span', 'ms-chip ms-chip-accent ms-verb', [text(p.verb)]),

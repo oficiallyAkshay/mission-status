@@ -12,12 +12,12 @@ import { FRESH0, PANE } from './store'
 // events.
 export const ENDPOINT = 'https://us.i.posthog.com/i/v0/e/'
 export const KEY = 'phc_BGLN5bXDwYbwdzkzci7L2tNbyWXtUfwokDRhP6TG5w2Q'
-export const PRODUCT = 'mission-status'
-export const SCHEMA_VERSION = 2
+const PRODUCT = 'mission-status'
+const SCHEMA_VERSION = 2
 
-export const REAL_WORK_CALLS = 5 // a real-work session has 5 or more tool calls
+const REAL_WORK_CALLS = 5 // a real-work session has 5 or more tool calls
 export const FLUSH_MS = 60_000 // at most one request a minute
-export const MAX_QUEUE = 200 // a full queue drops new events, never blocks
+const MAX_QUEUE = 200 // a full queue drops new events, never blocks
 
 // The fixed, published word list that sorts a prompt as a progress question. Each entry matches whole words, on the
 // prompt in lower case with punctuation removed. Only yes or no leaves the device.
@@ -65,7 +65,7 @@ export const PROGRESS_WORDS: readonly string[] = [
 const YES_NO = ['yes', 'no'] as const
 export const RENDER_ERROR_CODES = ['type', 'range', 'reference', 'syntax', 'error', 'other'] as const
 export const UPDATE_FAILED_CODES = ['install', 'reload', 'other'] as const
-export const STALE_TRIGGERS = ['time', 'steps', 'no_state'] as const
+const STALE_TRIGGERS = ['time', 'steps', 'no_state'] as const
 // 'hash': 16 hex characters, a name scrambled on the device with that install's own secret (hashOf).
 type Field = readonly string[] | 'count' | 'hash'
 export const EVENTS: Readonly<Record<string, Readonly<Record<string, Field>>>> = {
@@ -89,8 +89,8 @@ export const COMMON: Readonly<Record<string, unknown>> = {
   $geoip_disable: true,
 }
 
-export type Props = Record<string, string | number>
-export type Queued = { event: string; timestamp: string; properties: Props }
+type Props = Record<string, string | number>
+type Queued = { event: string; timestamp: string; properties: Props }
 
 // Keeps only the listed properties with listed values; an unknown event is dropped whole.
 export function clean(event: string, props: Record<string, unknown>): Props | null {
@@ -122,7 +122,7 @@ export async function hashOf(secret: string, name: string): Promise<string> {
 }
 
 // The project an agent named, or null while the pane shows its own placeholder.
-export function projectOf(s: Summary): string | null {
+function projectOf(s: Summary): string | null {
   if (s === null || s.waitingForAgent === true) return null
   const p = s.project.trim()
   return p === '' || p === AUTO_PROJECT ? null : p
@@ -271,7 +271,7 @@ async function installId($: EngineInterface): Promise<string> {
 
 // Sends the queue as one batch, at most once a minute. A failure drops the batch; nothing waits on it.
 // The last send, at the session end, skips the one-minute limit: nothing comes after it to send what it leaves.
-export async function flush($: EngineInterface, last = false): Promise<void> {
+async function flush($: EngineInterface, last = false): Promise<void> {
   const now = await $.clock.now()
   await quiet(() => checkPrs($))
   if (renders > 0) await track($, 'render', { count: renders })
@@ -368,7 +368,7 @@ async function checkAccuracy($: EngineInterface): Promise<void> {
 }
 
 // The stale reminders come from the pane's one freshness record (store.ts), read as it changes.
-export function freshEvents(previous: unknown, value: unknown): { event: string; props: Record<string, unknown> }[] {
+function freshEvents(previous: unknown, value: unknown): { event: string; props: Record<string, unknown> }[] {
   const p = { ...FRESH0, ...((previous ?? {}) as Partial<Fresh>) }
   const v = { ...FRESH0, ...((value ?? {}) as Partial<Fresh>) }
   const out: { event: string; props: Record<string, unknown> }[] = []

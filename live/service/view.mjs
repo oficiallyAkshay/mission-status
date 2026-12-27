@@ -22,7 +22,7 @@ const base = p => String(p).split('/').pop()
 const firstLine = (s, n = 120) => String(s).split('\n').find(l => l.trim())?.trim().slice(0, n) ?? ''
 
 // One short line for a tool call: a Bash description or command, a file's base name, a pattern, a URL.
-export function brief(tool, input) {
+function brief(tool, input) {
   const i = input && typeof input === 'object' ? input : {}
   const said = i.description ?? i.command ?? (i.file_path && base(i.file_path)) ?? (i.path && base(i.path)) ?? i.pattern ?? i.query ?? i.url ?? i.prompt
   return said ? `${tool}: ${firstLine(said, 100)}` : String(tool)

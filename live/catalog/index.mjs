@@ -28,7 +28,7 @@ export const COMPONENTS = [
   ...ORGANISM_ENTRIES.map(e => ({ ...e, level: 'organism' })),
 ]
 const byName = new Map([...BASIC_ENTRIES, ...COMPONENTS].map(e => [e.name, e]))
-export const entry = name => byName.get(name) ?? null
+const entry = name => byName.get(name) ?? null
 
 // Puts the catalog's drawings in a page registry in place of its fallbacks: `register` is the registry's register()
 // (or the shell's globalThis.missionStatus.register).

@@ -14,12 +14,12 @@ export const RETRY_MS = 5_000
 export const RETRY_MAX_MS = 600_000
 export const EMPTY_NOTE = 'This session has made no pull request yet.'
 export const STALE_NOTE = 'GitHub not read: these may be out of date.'
-export const GH_FIELDS = 'number,title,url,state,isDraft,mergeStateStatus,statusCheckRollup,headRefName,baseRefName,body,additions,deletions,changedFiles,reviewDecision,commits,createdAt,mergedAt'
+const GH_FIELDS = 'number,title,url,state,isDraft,mergeStateStatus,statusCheckRollup,headRefName,baseRefName,body,additions,deletions,changedFiles,reviewDecision,commits,createdAt,mergedAt'
 
 const asText = v => (typeof v === 'string' ? v : JSON.stringify(v ?? ''))
 
 // Every pull request address in a text, as owner/name#number.
-export function prUrlsIn(text) {
+function prUrlsIn(text) {
   const out = new Set()
   for (const m of String(text).matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g)) out.add(`${m[1]}#${m[2]}`)
   return [...out]
@@ -70,7 +70,7 @@ export function branchesIn(command) {
 }
 
 // A row for a pull request gh has not read yet.
-export function newPr(ref, at) {
+function newPr(ref, at) {
   return {
     ref, title: ref, state: 'open', summary: null, checks: { done: 0, all: 0, failed: 0, runningSince: null },
     added: 0, deleted: 0, files: 0, review: null, head: '', base: '', updatedAt: at,
@@ -118,7 +118,7 @@ const when = v => {
 }
 const num = v => (Number.isFinite(v) ? v : 0)
 
-export function duration(ms) {
+function duration(ms) {
   const s = Math.max(0, Math.floor(ms / 1000))
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
 }
@@ -130,7 +130,7 @@ export const FAILING = ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_RE
 const checkStatus = c => (RUNNING.includes(word(c)) ? PANE_STATUS.now : FAILING.includes(word(c)) ? PANE_STATUS.failed : PANE_STATUS.done)
 
 // Two sentences of the description, as the pane's text summary: no headings, code, tables, quotes or sign-off.
-export function summaryOf(body) {
+function summaryOf(body) {
   const text = String(body ?? '')
     .split('\n')
     .filter(l => !/^\s*(#|```|\||>|🤖|Co-Authored-By|<!--)/i.test(l) && !/Generated with \[?Claude Code/i.test(l))

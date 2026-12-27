@@ -4,7 +4,7 @@
 import { PANE_STATUS } from '../protocol/catalog.ts'
 import { OUTCOME_SHAPES, VERBS } from '../protocol/view.ts'
 
-export const STATUSES = new Set(Object.values(PANE_STATUS))
+const STATUSES = new Set(Object.values(PANE_STATUS))
 const SHAPES = new Set(OUTCOME_SHAPES)
 const VERB_SET = new Set(VERBS)
 

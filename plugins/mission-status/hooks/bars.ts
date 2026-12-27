@@ -9,7 +9,7 @@ const GREEN = '#4FA569'
 // On a light page the accent, green, amber and grey step darker, so text keeps 4.5:1 and lines keep 3:1 on white.
 // The dark values stay as they were.
 export const LIGHT = { accent: '#5B4BD6', green: '#2F7D47', amber: '#9A6312', grey: '#6F6D66', ink: '#2A2833', page: '#FAF9F5' }
-export const DARK_PAGE = '#1F1E1D'
+const DARK_PAGE = '#1F1E1D'
 const LINE = '#8B8A85'
 const FONT = "'Anthropic Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif"
 
@@ -36,7 +36,7 @@ function dither(id: string, width: string, height: number, color: string, from =
   )
 }
 
-export type TrackInput = { total: number; done: number; current: string | null; isDone: boolean; doneLabel?: string; clock?: number; names?: string[]; tips?: string[]; checks?: boolean[]; widthPx?: number }
+type TrackInput = { total: number; done: number; current: string | null; isDone: boolean; doneLabel?: string; clock?: number; names?: string[]; tips?: string[]; checks?: boolean[]; widthPx?: number }
 
 
 export function trackSvg(input: TrackInput): string {
@@ -108,7 +108,7 @@ export function trackSvg(input: TrackInput): string {
 // Where a looping animation stands now on the wall clock, as an SVG begin time. The app rebuilds a picture on its
 // redraws, and a rebuilt picture starts its animation at its begin time. A begin taken from the wall clock puts every
 // rebuild at the place the turn or pulse had reached, so it runs on unbroken; a fixed begin made it start over.
-export function phaseBegin(now: number, durMs: number, offsetMs = 0): string {
+function phaseBegin(now: number, durMs: number, offsetMs = 0): string {
   const at = (((now - offsetMs) % durMs) + durMs) % durMs
   return `-${(at / 1000).toFixed(3)}s`
 }
@@ -120,7 +120,7 @@ const WIDE = new Set([...'mwMW'])
 export const pulseWidth = (name: string) =>
   Math.ceil([...name].reduce((sum, ch) => sum + 12 * (NARROW.has(ch) ? 0.3 : WIDE.has(ch) ? 0.85 : ch >= 'A' && ch <= 'Z' ? 0.68 : /\d/.test(ch) ? 0.6 : 0.56), 0)) + 2
 
-export type StripInput = { title: string; detail: string | null; state: 'running' | 'done' | 'failed'; time?: string; now?: number }
+type StripInput = { title: string; detail: string | null; state: 'running' | 'done' | 'failed'; time?: string; now?: number }
 
 // One agent strip: a rounded row; a running one carries the dither and a spinner, a finished one a tint and a dot.
 export function stripSvg({ title, detail, state, time = '', now = 0 }: StripInput): string {
@@ -370,7 +370,7 @@ export function stepPulseSvg(name: string, k: number, running: boolean, now = 0)
 // The goal row's meter (band.tsx): one segment per item up to GOAL_SEGMENTS items, else one track; done items fill in
 // the accent, and a goal with nothing left fills green. Fixed width, so the meters of every goal line up.
 export const GOAL_METER_W = 84
-export const GOAL_SEGMENTS = 12
+const GOAL_SEGMENTS = 12
 export function goalMeterSvg(done: number, of: number): string {
   const H = 6
   const n = Math.max(1, of)

@@ -16,7 +16,7 @@ export const TEMPLATES: Record<string, string[]> = {
   'plan-review': ['Intake', 'Draft', 'Review waves', 'Your rows', 'Hand off'],
 }
 // The most sub-phases one item's line holds.
-export const MAX_SUB = 8
+const MAX_SUB = 8
 export const HYPOTHESIS_STATES: readonly HypothesisState[] = ['open', 'testing', 'ruled out', 'confirmed']
 
 
@@ -152,7 +152,7 @@ export function plansInLines(lines: string[], list: Task[]): Task[] {
 export const PR_MAKERS = /\bgh\s+pr\s+create\b/
 
 // Every pull request address in a text, as owner/name#number.
-export function prUrlsIn(text: string): string[] {
+function prUrlsIn(text: string): string[] {
   const out = new Set<string>()
   for (const m of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g)) out.add(`${m[1]}#${m[2]}`)
   return [...out]
@@ -210,13 +210,13 @@ export function branchesIn(command: string): string[] {
 }
 
 // An item's pull request: a number in the work's repository, or owner/name#number in another.
-export const PR_REF = /^(?:[\w.-]+\/[\w.-]+#)?\d{1,7}$/
-export function asPrRef(v: unknown): string | null {
+const PR_REF = /^(?:[\w.-]+\/[\w.-]+#)?\d{1,7}$/
+function asPrRef(v: unknown): string | null {
   const t = typeof v === 'number' ? String(Math.round(v)) : typeof v === 'string' ? v.trim() : ''
   return PR_REF.test(t) ? t : null
 }
 
-export function asItem(raw: unknown): Item | undefined {
+function asItem(raw: unknown): Item | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const o = raw as Record<string, unknown>
   const name = str(o.name)
@@ -308,7 +308,7 @@ function splitSteps(sent: StepEntry[], at: number | null | undefined): Pick<Item
 // at step (or any place while the parent runs its sub-steps in parallel and is now) now, else next. Promoted items are
 // made again from their parent at every pass, so a repeated write makes no duplicate and a parent that drops the entry
 // drops the child. An item the agent sent with the same id wins over the promoted one.
-export function promoteSteps(items: Item[]): Item[] {
+function promoteSteps(items: Item[]): Item[] {
   const before = new Map(items.filter(x => x.promoted === true).map(x => [x.id ?? idOf(x.name), x]))
   const agents = items.filter(x => x.promoted !== true)
   const taken = new Set(agents.map(x => x.id ?? idOf(x.name)))
@@ -364,7 +364,7 @@ function sentSteps(x: Item): Pick<Item, 'steps' | 'step' | 'stepsSent' | 'stepSe
   return splitSteps(stepEntries(raw), x.stepsSent ? x.stepSent : x.step)
 }
 
-export const figureOf = (c: Count) => (c.text !== undefined ? c.text : c.m === undefined ? `${c.n ?? ''}` : `${c.n ?? 0} of ${c.m}`)
+const figureOf = (c: Count) => (c.text !== undefined ? c.text : c.m === undefined ? `${c.n ?? ''}` : `${c.n ?? 0} of ${c.m}`)
 
 // A stored state from any earlier version: every field this version reads gets a value, so a reload keeps the pane.
 export function normalize(raw: Summary): Summary {
@@ -408,7 +408,7 @@ export const num = (v: unknown): number | undefined => (typeof v === 'number' &&
 // Sentence case: the first letter up, the rest as written, so proper names keep their capitals.
 export const cap = (text: string): string => (text === '' ? text : text.charAt(0).toUpperCase() + text.slice(1))
 
-export function asCount(raw: unknown): Count | undefined {
+function asCount(raw: unknown): Count | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const o = raw as Record<string, unknown>
   const label = str(o.label)
@@ -429,7 +429,7 @@ export function asCount(raw: unknown): Count | undefined {
   }
 }
 
-export function asHypothesis(raw: unknown): Hypothesis | undefined {
+function asHypothesis(raw: unknown): Hypothesis | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const o = raw as Record<string, unknown>
   const text = str(o.text)
@@ -449,7 +449,7 @@ export function age(from: number, to: number): string {
 
 // A link on a card: to a plan, a document, a page, a pull request or any made artifact. A stage card holds the links
 // with its phase; an item holds the links that name it.
-export function asLink(raw: unknown): CardLink | undefined {
+function asLink(raw: unknown): CardLink | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const o = raw as Record<string, unknown>
   const href = str(o.href)
@@ -491,7 +491,7 @@ export const RULE =
 
 // Watches the agent reports, merged by id: a sent watch replaces its fields, {id, remove: true} drops it. A
 // watch keeps when it was first seen, and when it first hit or ended; readings add up to the last 24.
-export function mergeWatches(old: AgentWatch[], sent: unknown[], at: number): AgentWatch[] {
+function mergeWatches(old: AgentWatch[], sent: unknown[], at: number): AgentWatch[] {
   let out = [...old]
   for (const raw of sent) {
     if (raw === null || typeof raw !== 'object') continue
@@ -577,7 +577,7 @@ const CALL_KEYS = new Set(['tool', 'agentId', 'tool_use_id', 'toolUseId'])
 export const argsOf = (e: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(e).filter(([k]) => !CALL_KEYS.has(k)))
 
-export type PatchOp = { op: 'add' | 'remove' | 'change'; id?: string; [field: string]: unknown }
+type PatchOp = { op: 'add' | 'remove' | 'change'; id?: string; [field: string]: unknown }
 export const PATCH_OPS = ['add', 'remove', 'change'] as const
 // Task-list steps belong to the pane; an agent item may not take their id space.
 const PANE_ID = /^task:/i
@@ -586,7 +586,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isText = (v: unknown) => typeof v === 'string' && v.trim() !== ''
 
 // The goals of the row above the chat box: at most this many lines.
-export const MAX_GOALS = 6
+const MAX_GOALS = 6
 
 // The agent's goals applied to the stored ones. A goal keeps, by its name, the time the row first saw it and the items
 // closed since then: an item closes when left goes down, less any items the total gained in the same update.
@@ -668,11 +668,11 @@ function checkItemFields(o: Record<string, unknown>, where: string, whole: boole
 
 // Every error in an agent update, in plain words; none means the update is valid. A failed update writes nothing.
 // ---- Runbooks: each one a tab beside Progress ----
-export const RUNBOOK_STATES = ['done', 'now', 'next', 'failed', 'blocked'] as const
-export const MAX_RUNBOOKS = 4
-export const MAX_STEPS = 60
+const RUNBOOK_STATES = ['done', 'now', 'next', 'failed', 'blocked'] as const
+const MAX_RUNBOOKS = 4
+const MAX_STEPS = 60
 
-export function asRunbook(raw: unknown): Runbook | undefined {
+function asRunbook(raw: unknown): Runbook | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined
   const o = raw as Record<string, unknown>
   const id = str(o.id)
@@ -691,7 +691,7 @@ export function asRunbook(raw: unknown): Runbook | undefined {
 }
 
 // Runbooks an update sends replace the stored ones with the same id; remove: true drops one.
-export function mergeRunbooks(old: Runbook[], raw: unknown[]): Runbook[] {
+function mergeRunbooks(old: Runbook[], raw: unknown[]): Runbook[] {
   let next = [...old]
   for (const x of raw) {
     const o = (x ?? {}) as Record<string, unknown>
@@ -710,7 +710,7 @@ export const withSkillRunbook = (old: Runbook[], book: Runbook): Runbook[] | nul
   old.length >= MAX_RUNBOOKS || old.some(r => r.id === book.id) ? null : [...old, book]
 
 // A personal template's name: what the person calls it, kept short.
-export const TEMPLATE_NAME = /^[a-z0-9][a-z0-9-]{0,29}$/
+const TEMPLATE_NAME = /^[a-z0-9][a-z0-9-]{0,29}$/
 // $.store key: the person's own templates, name to stage list, shared by every session on this machine.
 export const TEMPLATES_KEY = 'templates'
 
@@ -851,7 +851,7 @@ export function checkUpdate(args: Record<string, unknown>, old: Summary, agentVe
 
 // parent and after name an item by its id or by its name; each is stored as the item's id, so the cards nest and wait
 // the same either way, and a rename of the item keeps its children and its waits.
-export function linkRefs(items: Item[]): Item[] {
+function linkRefs(items: Item[]): Item[] {
   const asId = (ref: string | null, phase: number, self: Item): string | null => {
     const hit = findRef(items, ref, phase, self)
     return hit === undefined ? ref : (hit.id ?? idOf(hit.name))
@@ -908,7 +908,7 @@ export const refusalOf = (errors: string[]): string =>
   `The pane kept the last good view and wrote nothing. Fix and send again: ${errors.join('; ')}.`
 
 // Patch operations on the agent's items, applied in order (checkUpdate has passed them).
-export function applyPatch(items: Item[], patch: unknown[]): Item[] {
+function applyPatch(items: Item[], patch: unknown[]): Item[] {
   let next = [...items]
   for (const raw of patch) {
     if (!isObj(raw)) continue

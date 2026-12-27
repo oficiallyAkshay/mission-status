@@ -35,7 +35,7 @@ export async function openPaneAuto($: EngineInterface, opts: Parameters<EngineIn
 // session id in its state folder once the page opens, and the service's pid file is there while it runs (it removes
 // the file when it stops). The pane then leaves its own opening to the person (/mission-status). File reads, never a
 // probe over HTTP, so nothing races the service's start. The folder is found as live/service/state.mjs finds it.
-export async function liveShows($: EngineInterface): Promise<boolean> {
+async function liveShows($: EngineInterface): Promise<boolean> {
   const id = ((await $.session.info()).transcriptPath.split('/').pop() ?? '').replace(/\.jsonl$/, '')
   if (!/^[A-Za-z0-9._-]{1,128}$/.test(id)) return false
   const state = (await $.env.get('XDG_STATE_HOME')) || `${(await $.env.get('HOME')) ?? ''}/.local/state`

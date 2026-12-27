@@ -47,11 +47,11 @@ export function timeOfDay(at: number): string {
 }
 
 // A Claude artifact's address.
-export const isArtifact = (href: string) => /^https:\/\/claude\.ai\/(code\/)?artifact\/[\w-]+[^\s]*$/i.test(href)
+const isArtifact = (href: string) => /^https:\/\/claude\.ai\/(code\/)?artifact\/[\w-]+[^\s]*$/i.test(href)
 
 // Opens an artifact inside the Claude desktop app through the session's own Artifact tool. If the tool is missing
 // or refuses, the address opens in the browser, as any web link does.
-export async function openArtifact($: EngineInterface, url: string): Promise<void> {
+async function openArtifact($: EngineInterface, url: string): Promise<void> {
   // A refusal comes back as a result with deny, not as an error: either way, ask the agent, which has the same tool.
   const res = (await Promise.resolve()
     .then(() => $.tool.call({ tool: 'Artifact', action: 'open', url } as never))
