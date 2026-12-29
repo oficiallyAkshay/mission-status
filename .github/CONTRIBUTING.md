@@ -72,7 +72,7 @@ The plugin checks this repository's latest release at start and every six hours,
 scripts/check.sh
 ```
 
-The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), runs the tests, and checks the site copy and the drawing code. It also checks that each changed plugin's version moved up and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
+The script validates the plugin, type-checks it with the engine's types (it fails and lists where it looked when it finds none), and checks the site copy and the drawing code. CI runs the tests on every pull request; `WITH_TESTS=1 scripts/check.sh` runs them on your machine too. It also checks that each changed plugin's version moved up and that no other open pull request claims it, which needs the remote `origin`, and `gh` signed in.
 
 To see the pane while you work, copy the plugin into a session's mods folder with `scripts/sync-dev.sh <folder>`. The desktop app reloads it when the turn ends.
 
@@ -81,7 +81,7 @@ Before you change how the pane looks, read [what the desktop app does](../AGENTS
 ## Rules for a pull request
 
 - Raise `version` above main's in the `.claude-plugin/plugin.json` of each plugin you change: `plugins/mission-status/` for the pane, `plugins/mission-status-live/` for the live view. A change to a plugin's tests alone needs no new version. CI fails otherwise. Each merged version of `mission-status` becomes a release; `mission-status-live` has no release.
-- Your branch must be up to date with main before it merges, so the required check runs on the code that lands.
+- A pull request merges as soon as its own `ci` check passes. Its branch does not have to be up to date with main, unless the two conflict.
 - Add or change a test for each behaviour you change. The test must fail without your change.
 - Never weaken or skip a test to make CI pass.
 - Keep text plain: short sentences, active voice, no jargon.

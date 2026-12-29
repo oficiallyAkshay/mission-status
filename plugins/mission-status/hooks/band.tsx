@@ -28,6 +28,10 @@ const now = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
 
 // Below this many cells the meter goes and the name, the count and the ETA stay.
 export const METER_MIN_COLUMNS = 56
+// Below this many cells the widgets stack one to a line and a table turns into short blocks, one per row.
+export const NARROW_COLUMNS = 60
+// The widgets draw at most this many lines under the goals, the blank lines included.
+export const ROW_MAX_LINES = 14
 const METER_COLUMNS = 11
 const COUNT_COLUMNS = 10
 const ETA_COLUMNS = 12
@@ -59,15 +63,73 @@ export function goalLineOf(g: Goal, at: number): GoalLine {
 // The Dashboard widgets the row draws under the goals, in the order they came: a counter and a status board are small
 // and go two to a line; a progress widget and a table take a line of their own, the full width.
 export const ROW_KINDS: readonly Panel['kind'][] = ['counter', 'progress', 'board', 'table']
-export function rowWidgetLines(panels: readonly Panel[]): Panel[][] {
+export function rowWidgetLines(panels: readonly Panel[], narrow = false): Panel[][] {
   const lines: Panel[][] = []
   for (const p of panels) {
     if (!ROW_KINDS.includes(p.kind)) continue
     const last = lines[lines.length - 1]
     const small = p.kind === 'counter' || p.kind === 'board'
-    if (small && last !== undefined && last.length === 1 && ((last[0] as Panel).kind === 'counter' || (last[0] as Panel).kind === 'board')) last.push(p)
+    if (!narrow && small && last !== undefined && last.length === 1 && ((last[0] as Panel).kind === 'counter' || (last[0] as Panel).kind === 'board')) last.push(p)
     else lines.push([p])
   }
+  return lines
+}
+
+// A table at a narrow width: one block per row, its name over each column named beside its figure, so no figure goes.
+export function tableBlocks(p: Panel): { name: string; text: string; strong: boolean }[] {
+  const columns = p.columns ?? []
+  const derived = p.derived ?? null
+  const { rows, total } = tableLines(p)
+  const block = (x: (typeof rows)[number], strong: boolean) => {
+    const verdict = verdictOf(p.better, x.derived)
+    const parts = x.values.map((v, j) => `${columns[j] ?? ''} ${figure(v)}`.trim())
+    if (derived !== null) parts.push(`${derived.name} ${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : verdict === 'better' ? ' ✓' : ' ✕'}`)
+    return { name: x.name, text: parts.join(' · '), strong }
+  }
+  return [...rows.map(x => block(x, false)), ...(rows.length > 1 && total !== null ? [block(total, true)] : [])]
+}
+
+// The one line a collapsed widget keeps beside its title.
+export function widgetSummary(p: Panel): string {
+  if (p.kind === 'counter') {
+    const w = counterWords(p)
+    return w.change === null ? w.value : `${w.value} · ${w.change}`
+  }
+  if (p.kind === 'progress') {
+    const words = progressWords(p)
+    return (words.find(x => x.isTotal) ?? words[0])?.text ?? ''
+  }
+  if (p.kind === 'board') return boardTotal(p)
+  const n = (p.rows ?? []).length
+  return `${n} ${n === 1 ? 'row' : 'rows'}`
+}
+
+// How many lines a widget takes drawn whole: its title, then its figures. A narrow table block is a name line and a
+// figure line that wraps inside the row's side padding, so it counts the rows it wraps to.
+export function widgetHeight(p: Panel, columns: number): number {
+  if (p.kind === 'counter') return 1 + (counterWords(p).change === null ? 1 : 2)
+  if (p.kind === 'progress') return 1 + progressWords(p).length
+  if (p.kind === 'board') return 1 + (p.things ?? []).length + (boardTotal(p) === '' ? 0 : 1)
+  if (columns >= NARROW_COLUMNS) return 2 + tableLines(p).rows.length + (tableLines(p).total !== null && (p.rows ?? []).length > 1 ? 1 : 0)
+  const room = Math.max(1, columns - 2)
+  return 1 + tableBlocks(p).reduce((n, x) => n + 1 + Math.max(1, Math.ceil(x.text.length / room)), 0)
+}
+
+export type WidgetGroup = { panels: Panel[]; collapsed: boolean; height: number }
+// The lines the widget block draws: a blank line above it, a collapsed widget one line, a whole widget its height, and a
+// blank line after each whole widget that has another below it.
+export function planHeight(lines: readonly WidgetGroup[]): number {
+  return (lines.length === 0 ? 0 : 1) + lines.reduce((n, l, k) => n + l.height + (l.collapsed || k === lines.length - 1 ? 0 : 1), 0)
+}
+// Every widget line starts collapsed, so each shows its title and summary (at most MAX_PANELS lines, which fit the cap);
+// the lines left in ROW_MAX_LINES then open, in order, to their whole size.
+export function rowWidgetPlan(panels: readonly Panel[], columns: number): WidgetGroup[] {
+  const lines: WidgetGroup[] = rowWidgetLines(panels, columns < NARROW_COLUMNS).map(g => ({ panels: g, collapsed: true, height: 1 }))
+  lines.forEach((l, k) => {
+    const whole = { ...l, collapsed: false, height: Math.max(...l.panels.map(p => widgetHeight(p, columns))) }
+    const tried = lines.map((x, j) => (j === k ? whole : x))
+    if (planHeight(tried) <= ROW_MAX_LINES) lines[k] = whole
+  })
   return lines
 }
 
@@ -288,7 +350,8 @@ export function registerBand(on: On): void {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const goals = await read($, goalsAtom)
     if (e.props.hasSurvey || goals.length === 0) return next(e)
-    const widgetLines = rowWidgetLines(await read($, panelsAtom))
+    const plan = rowWidgetPlan(await read($, panelsAtom), e.props.bodyColumns)
+    const narrow = e.props.bodyColumns < NARROW_COLUMNS
     const at = Math.max(await read($, now), Date.now())
     const lines = goals.map(g => goalLineOf(g, at))
     const live = liveGoals(goals)
@@ -319,8 +382,17 @@ export function registerBand(on: On): void {
       </Box>
     )
     // One widget: its title, then its figures in the Dashboard tab's own words (panels.ts).
-    const widget = (p: Panel, width: string) => {
+    const widget = (p: Panel, width: string, collapsed: boolean) => {
       const key = `row-panel-${p.id}`
+      if (collapsed)
+        return (
+          <Box key={key} width={width} flexShrink={1} minWidth={0} flexDirection="row" columnGap={2}>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Text size="caption" color="subtle" weight="medium" wrap="truncate-end">{p.title}</Text>
+            </Box>
+            <Text size="caption" tabular>{widgetSummary(p)}</Text>
+          </Box>
+        )
       const figures = (): RenderChildren => {
         if (p.kind === 'counter') {
           const w = counterWords(p)
@@ -339,6 +411,13 @@ export function registerBand(on: On): void {
               </Box>
               {Svg !== null && hasMeter ? <Svg source={goalMeterSvg(x.n, x.m)} alt={`${x.name}: ${x.text}`} width={GOAL_METER_W} height={6} /> : null}
               <Text size="caption" tabular weight={x.isTotal ? 'semibold' : undefined}>{x.text}</Text>
+            </Box>
+          ))
+        if (p.kind === 'table' && narrow)
+          return tableBlocks(p).map((x, k) => (
+            <Box key={`${key}-block-${k}`} flexDirection="column">
+              <Text size="caption" wrap="truncate-end" weight={x.strong ? 'semibold' : undefined}>{x.name}</Text>
+              <Text size="caption" color="subtle" tabular>{x.text}</Text>
             </Box>
           ))
         if (p.kind === 'table') {
@@ -363,14 +442,14 @@ export function registerBand(on: On): void {
           const row = (x: (typeof rows)[number], k: string, strong?: boolean) => {
             const verdict = verdictOf(p.better, x.derived)
             return line(x.name, [
-              ...x.values.map((v, j) => cell(figure(v), `${k}-${j}`, 'text', strong)),
+              ...x.values.map((v, j) => cell(x.blank?.[j] === true ? '' : figure(v), `${k}-${j}`, 'text', strong)),
               derived === null ? null : cell(`${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : verdict === 'better' ? ' ✓' : ' ✕'}`, `${k}-derived`, verdict === 'better' ? 'success' : verdict === 'worse' ? 'error' : 'text', strong),
             ], k, strong)
           }
           return [
             line('', [...columns, ...(derived === null ? [] : [derived.name])].map((c, j) => cell(c, `${key}-head-${j}`)), `${key}-head`),
             ...rows.map((x, k) => row(x, `${key}-row-${k}`)),
-            rows.length > 1 ? row(total, `${key}-total`, true) : null,
+            rows.length > 1 && total !== null ? row(total, `${key}-total`, true) : null,
           ]
         }
         return [
@@ -438,11 +517,15 @@ export function registerBand(on: On): void {
             ) : null}
           </Box>
         ))}
-        {widgetLines.map(line => (
-          <Box key={`row-panels-${line.map(p => p.id).join('-')}`} flexDirection="row" columnGap={2} alignItems="flex-start">
-            {line.map(p => widget(p, p.kind === 'progress' || p.kind === 'table' ? '100%' : '48%'))}
+        {plan.length === 0 ? null : (
+          <Box flexDirection="column">
+            {plan.map((line, k) => (
+              <Box key={`row-panels-${line.panels.map(p => p.id).join('-')}`} flexDirection="row" columnGap={2} alignItems="flex-start" marginBottom={line.collapsed || k === plan.length - 1 ? 0 : 1}>
+                {line.panels.map(p => widget(p, p.kind === 'progress' || p.kind === 'table' || line.panels.length === 1 ? '100%' : '48%', line.collapsed))}
+              </Box>
+            ))}
           </Box>
-        ))}
+        )}
         <Box justifyContent="flex-end">
           <Text size="caption" color="subtle">
             {isWorking ? <Text color="success">{'● '}</Text> : null}

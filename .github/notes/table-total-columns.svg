@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400" role="img" aria-label="A table with a Total row that sums only the Runs and Fails columns and leaves the median columns blank">
+  <defs><pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#d9d6cf"/></pattern></defs>
+  <rect width="640" height="400" fill="#faf9f6"/>
+  <rect width="640" height="400" fill="url(#dots)"/>
+  <rect x="60" y="60" width="520" height="280" rx="10" fill="#ffffff" stroke="#c9c5bc"/>
+  <text x="84" y="94" font-family="sans-serif" font-size="14" font-weight="600" fill="#2b2a27">Gate Minutes</text>
+  <g font-family="sans-serif" font-size="12" fill="#6b675f">
+    <text x="84" y="132">Name</text><text x="200" y="132">Before</text><text x="280" y="132">After</text><text x="360" y="132">Runs</text><text x="430" y="132">Fails</text>
+  </g>
+  <g font-family="sans-serif" font-size="12" fill="#2b2a27">
+    <text x="84" y="164">Unit</text><text x="200" y="164">10</text><text x="280" y="164">6</text><text x="360" y="164">20</text><text x="430" y="164">1</text>
+    <text x="84" y="196">Lint</text><text x="200" y="196">4</text><text x="280" y="196">3</text><text x="360" y="196">21</text><text x="430" y="196">0</text>
+  </g>
+  <line x1="84" y1="214" x2="556" y2="214" stroke="#c9c5bc"/>
+  <text x="84" y="240" font-family="sans-serif" font-size="12" font-weight="700" fill="#2b2a27">Total</text>
+  <rect x="348" y="222" width="110" height="26" rx="6" fill="#f6e3b8" stroke="#d99a1e"/>
+  <text x="360" y="240" font-family="sans-serif" font-size="12" font-weight="700" fill="#2b2a27">41</text>
+  <text x="430" y="240" font-family="sans-serif" font-size="12" font-weight="700" fill="#2b2a27">1</text>
+  <text x="84" y="292" font-family="sans-serif" font-size="12" fill="#6b675f">Median columns stay blank in the Total row</text>
+</svg>

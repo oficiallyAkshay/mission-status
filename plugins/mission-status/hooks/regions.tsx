@@ -588,14 +588,14 @@ function panelBody(r: Region, p: Panel): RenderChildren {
       const row = (x: TableLine, k: string, strong?: boolean) => {
         const verdict = verdictOf(p.better, x.derived)
         return line(x.name, [
-          ...x.values.map((v, j) => cell(figure(v), `${k}-${j}`, width, undefined, strong)),
+          ...x.values.map((v, j) => cell(x.blank?.[j] === true ? '' : figure(v), `${k}-${j}`, width, undefined, strong)),
           derived !== null && cell(`${change(x.derived)}${derived.op === 'percent' && x.derived !== null ? '%' : ''}${verdict === null ? '' : VERDICT[verdict].mark}`, `${k}-derived`, width, verdict === null ? undefined : VERDICT[verdict].color, strong),
         ], k)
       }
       return [
         line('', [...columns, ...(derived === null ? [] : [derived.name])].map((c, j) => cell(c, `${key}-head-${j}`, width, SUBTEXT)), `${key}-head`),
         ...rows.map((x, k) => row(x, `${key}-row-${k}`)),
-        rows.length > 1 && row(total, `${key}-total`, true),
+        rows.length > 1 && total !== null && row(total, `${key}-total`, true),
       ]
     }
     return [

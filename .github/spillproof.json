@@ -1,0 +1,9 @@
+{
+  "pathAllow": [
+    { "glob": ".claude-plugin/marketplace.json", "rules": ["disallowed-dir"], "reason": "The plugin marketplace listing the desktop app reads from this exact path." },
+    { "glob": "plugins/*/.claude-plugin/*", "rules": ["disallowed-dir"], "reason": "Each plugin keeps its manifest and icon in this folder, as the app requires." },
+    { "glob": "site/BingSiteAuth.xml", "rules": ["disallowed-file"], "reason": "Public site ownership file that the search engine fetches by name." },
+    { "glob": "site/manifest.webmanifest", "rules": ["disallowed-file"], "reason": "Public web app manifest of the project page." },
+    { "glob": "site/sitemap.xml", "rules": ["disallowed-file"], "reason": "Public sitemap of the project page." }
+  ]
+}

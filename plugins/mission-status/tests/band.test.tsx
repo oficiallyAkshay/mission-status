@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { ACT_KEEP_MS, ACTOR_S, GOALS_TOOL, ageText, rowWidgetLines, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
+import { ACT_KEEP_MS, ACTOR_S, GOALS_TOOL, ageText, rowWidgetLines, rowWidgetPlan, planHeight, widgetHeight, ROW_MAX_LINES, freshText, goalLineOf, liveAct, liveGoals, spanText, verbOf, withAct } from '../hooks/band'
 import { checkGoals, goalEta, mergeGoals } from '../hooks/model'
 import { mergePanels } from '../hooks/panels'
 import type { Goal } from '../types'
@@ -147,7 +147,6 @@ test('goal-row-draws-counter-progress-and-board-widgets-with-the-dashboard-figur
       { id: 'files', kind: 'counter', title: 'Files Left', value: 9, better: 'lower' },
       { id: 'build', kind: 'progress', title: 'Build', parts: [{ name: 'Pages', n: 3, m: 4 }, { name: 'Images', n: 1, m: 4 }] },
       { id: 'hosts', kind: 'board', title: 'Hosts', things: [{ name: 'Web', state: 'up' }, { name: 'Queue', state: 'down' }] },
-      { id: 'cost', kind: 'table', title: 'Cost', columns: ['Before'], rows: [{ name: 'A', values: [1] }] },
     ],
   })
   await call({ panels: [{ id: 'files', value: 4 }] })
@@ -267,4 +266,121 @@ test('same-in-both: a widget sent last through the goals tool is saved, so a res
   await t.goals({ panels: [{ id: 'files', kind: 'counter', title: 'Files Left', value: 9 }] })
   const saved = (t.store.get('pane-same-both-0001') as { panels?: { id: string }[] } | undefined)?.panels?.map(p => p.id)
   expect(saved).toEqual(['files'])
+})
+
+const TABLE = {
+  id: 'gate',
+  kind: 'table',
+  title: 'Gate Minutes',
+  columns: ['Before', 'After', 'Runs', 'Fails'],
+  derived: { name: 'Median saved', from: 'Before', to: 'After', op: 'difference' },
+  better: 'lower',
+  rows: [{ name: 'Unit tests of the whole long named suite', values: [10, 6, 20, 1] }, { name: 'Lint', values: [4, 3, 20, 0] }],
+}
+
+test('goal-row-narrow-keeps-every-figure-of-a-four-column-table', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: GOALS_TOOL, goals: [{ name: 'Gates', left: 2, of: 4 }], panels: [TABLE] } as never)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 40 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  // One short block per row: its name, then every column with its name beside the figure.
+  for (const want of ['Gate Minutes', 'Before 10 · After 6 · Runs 20 · Fails 1 · Median saved -4 ✓', 'Before 4 · After 3 · Runs 20 · Fails 0 · Median saved -1 ✓', 'Total', 'Before 14 · After 9 · Runs 40 · Fails 1 · Median saved -5 ✓'])
+    expect(texts.includes(want)).toBe(true)
+})
+
+const MIXED = (): Record<string, unknown>[] => [
+  ...[0, 1, 2].map(k => ({ ...TABLE, id: `t${k}`, title: `Table ${k}` })),
+  ...[0, 1, 2].map(k => ({ id: `p${k}`, kind: 'progress', title: `Progress ${k}`, parts: [{ name: 'A', n: 1, m: 2 }, { name: 'B', n: 2, m: 4 }] })),
+  ...[0, 1, 2].map(k => ({ id: `c${k}`, kind: 'counter', title: `Counter ${k}`, value: 4, of: 9 })),
+  ...[0, 1, 2].map(k => ({ id: `b${k}`, kind: 'board', title: `Board ${k}`, things: [{ name: 'api', state: 'up' }, { name: 'db', state: 'down' }] })),
+]
+
+for (const columns of [80, 40]) {
+  test(`goal-row-twelve-mixed-widgets-all-show-a-title-within-the-cap-at-${columns}-columns`, async ($, on) => {
+    const { panels } = mergePanels([], MIXED() as never)
+    expect(panels.length).toBe(12)
+    const plan = rowWidgetPlan(panels, columns)
+    expect(planHeight(plan) <= ROW_MAX_LINES).toBe(true)
+    on('tool.register', () => ({ value: {} }))
+    on('command.register', () => ({ value: { command: 'mission-status' } }))
+    on('agent.list', () => ({ value: [] }))
+    on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+    mock.clock(on, { now: 1_000_000 })
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.tool.call({ tool: GOALS_TOOL, goals: [{ name: 'Gates', left: 2, of: 4 }], panels } as never)
+    const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: columns } } as never)
+    const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+    for (const p of panels) expect(texts.includes(p.title as string)).toBe(true)
+  })
+}
+
+test('goal-row-a-widget-collapses-to-one-line-before-any-is-hidden', () => {
+  const { panels } = mergePanels([], Array.from({ length: 6 }, (_, k) => ({ ...TABLE, id: `t${k}` })))
+  const plan = rowWidgetPlan(panels, 80)
+  expect(plan.some(l => l.collapsed)).toBe(true)
+  expect(plan.filter(l => l.collapsed).every(l => l.height === 1)).toBe(true)
+})
+
+test('goal-row-a-narrow-table-counts-the-rows-its-figure-line-wraps-to', () => {
+  const { panels } = mergePanels([], [TABLE] as never)
+  // Title, then per row a name line and a 58 character figure line that wraps to 2 rows at 38 cells, and the Total block.
+  expect(widgetHeight(panels[0] as never, 40)).toBe(1 + 3 * 3)
+})
+
+test('goal-row-narrow-table-sent-with-total-false-shows-every-row-and-no-total', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({ tool: GOALS_TOOL, goals: [{ name: 'Gates', left: 2, of: 4 }], panels: [{ ...TABLE, total: false }] } as never)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 40 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  for (const want of ['Before 10 · After 6 · Runs 20 · Fails 1 · Median saved -4 ✓', 'Before 4 · After 3 · Runs 20 · Fails 0 · Median saved -1 ✓']) expect(texts.includes(want)).toBe(true)
+  expect(texts.includes('Total')).toBe(false)
+})
+
+test('a table sent with total false shows no Total row in the goal row', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({
+    tool: GOALS_TOOL,
+    goals: [{ name: 'Gates', left: 2, of: 4 }],
+    panels: [{ id: 'gate', kind: 'table', title: 'Gate Minutes', total: false, columns: ['Median'], rows: [{ name: 'Unit', values: [10] }, { name: 'Lint', values: [4] }] }],
+  } as never)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 80 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  expect(texts.includes('Lint')).toBe(true)
+  expect(texts.includes('Total')).toBe(false)
+  expect(texts.includes('14')).toBe(false)
+})
+
+test('a table sent with a list of total columns sums only those in the goal row', async ($, on) => {
+  on('tool.register', () => ({ value: {} }))
+  on('command.register', () => ({ value: { command: 'mission-status' } }))
+  on('agent.list', () => ({ value: [] }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  mock.clock(on, { now: 1_000_000 })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.tool.call({
+    tool: GOALS_TOOL,
+    goals: [{ name: 'Gates', left: 2, of: 4 }],
+    panels: [{ id: 'gate', kind: 'table', title: 'Gate Minutes', better: 'lower', total: ['Runs', 'Fails'], columns: ['Before', 'After', 'Runs', 'Fails'], derived: { name: 'Median saved', from: 'Before', to: 'After', op: 'difference' }, rows: [{ name: 'Unit', values: [10, 6, 20, 1] }, { name: 'Lint', values: [4, 3, 21, 0] }] }],
+  } as never)
+  const ui = await $.ui.mount({ plugin: 'mission-status', component: 'AbovePrompt', requestId: 'row', surface: 'desktop', props: { hasSurvey: false, isWorking: false, bodyColumns: 80 } } as never)
+  const texts = ((await ui.findAll({ type: 'Text' })) as { text?: string }[]).map(x => x.text ?? '')
+  expect(texts.includes('Total')).toBe(true)
+  expect(texts.includes('41')).toBe(true)
+  expect(texts.includes('-5 ✓')).toBe(false)
+  expect(texts.includes('14')).toBe(false)
 })

@@ -11,7 +11,7 @@ export const PANELS_PROPERTY = {
     type: 'object',
     properties: {
       id: { type: 'string', description: 'A stable id' },
-      kind: { type: 'string', enum: PANEL_KINDS, description: 'counter: value, of. progress: parts. table: columns, rows, derived. board: things.' },
+      kind: { type: 'string', enum: PANEL_KINDS, description: 'counter: value, of. progress: parts. table: columns, rows, derived, total. board: things.' },
       title: { type: 'string', description: 'What it shows, one to four words' },
       stage: { type: ['string', 'null'], description: 'The name of a stage this panel gates: the stage stays open until every value is measured. null or absent: it gates none.' },
       better: { type: ['string', 'null'], enum: ['lower', 'higher', null], description: "Which way a counter's change or a table's derived value is good: it sets the color." },
@@ -34,6 +34,7 @@ export const PANELS_PROPERTY = {
         properties: { name: { type: 'string' }, op: { type: 'string', enum: ['difference', 'percent'] }, from: { type: 'string', description: 'A column name' }, to: { type: 'string', description: 'A column name' } },
         required: ['name', 'op', 'from', 'to'],
       },
+      total: { description: 'table: which columns the Total row sums. A list of column names sums only those and leaves the other cells blank: list the count columns (runs, fails, files) and leave out medians, averages, rates and percents, as their sum means nothing. The derived total shows only when both its from and to columns are listed. false hides the row. Absent or true: every column is summed. A name that is not a column is refused.', anyOf: [{ type: 'boolean' }, { type: 'array', items: { type: 'string' } }] },
       things: {
         type: 'array',
         description: `board: each thing and its state. 1 to ${MAX_ROWS}.`,
