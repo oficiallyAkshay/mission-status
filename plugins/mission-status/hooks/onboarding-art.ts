@@ -34,10 +34,10 @@ export const FIELDS_URL = 'https://github.com/oficiallyAkshay/mission-status/blo
 // second, then round again. Each frame is drawn by the pane's own drawings in bars.ts: the stage bar, one status line
 // and one helper strip.
 export const DEMO_MS = 15_000
-export const DEMO_STAGES = ['Plan', 'Build', 'Test', 'Deploy', 'Learn'] as const
+const DEMO_STAGES = ['Plan', 'Build', 'Test', 'Deploy', 'Learn'] as const
 const DEMO_ACTIONS = ['Reading the plan', 'Editing a file', 'Running a command', 'Opening the pull request', 'Writing the lessons']
 
-export type DemoFrame = {
+type DemoFrame = {
   track: { source: string; alt: string }
   helper: { source: string; alt: string }
   action: string

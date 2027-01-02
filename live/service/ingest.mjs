@@ -4,7 +4,7 @@
 const SECRET_KEY = /token|secret|password|passwd|api[_-]?key|authorization|cookie/i
 const SECRET_TEXT = /\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|gh[ousr]_[A-Za-z0-9]{8,}|xox[a-z]-[A-Za-z0-9-]{8,}|AKIA[A-Z0-9]{12,})|[A-Za-z0-9+/_-]{33,}={0,2}/g
 export const INPUT_LIMIT = 16 * 1024
-export const OUTPUT_LIMIT = 4 * 1024
+const OUTPUT_LIMIT = 4 * 1024
 // The most one stored event takes: past it each text field is cut, so one event never fills a session's log.
 export const EVENT_LIMIT = 32 * 1024
 const FIELD_LIMIT = 1024

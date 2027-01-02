@@ -24,7 +24,7 @@ import { CONSENT_KEY, NOTICE_KEY } from './metrics'
 import { AUTO_KEY, setAutoUpdate } from './update'
 
 // $.store key: the onboarding ended once on this install. $.state lasts one session; these choices last.
-export const ONBOARDED_KEY = 'onboarded'
+const ONBOARDED_KEY = 'onboarded'
 
 // The onboarding shows once for each signed-in account. The store keeps a one-way hash of the account, never the
 // account itself, and nothing about it leaves this machine.

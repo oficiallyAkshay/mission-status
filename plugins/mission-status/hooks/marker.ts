@@ -12,9 +12,9 @@ import { deriveNow } from './store'
 // main-loop turn end, and a confirming check 5 s after a first answer that names a new mark. No tool calls, no check.
 export const QUIET_MS = 5_000
 export const CONFIRM_MS = 5_000
-export const MODEL = 'haiku'
-export const TIMEOUT_MS = 60_000
-export const MAX_TOKENS = 600
+const MODEL = 'haiku'
+const TIMEOUT_MS = 60_000
+const MAX_TOKENS = 600
 // After this many failed or unreadable answers in a row, the marker stops until the next session start.
 export const MAX_FAILS = 3
 // How many of the newest transcript rows a check reads, and how many tool lines the prompt holds.
@@ -27,13 +27,13 @@ const marksAtom = atom({ plugin: 'mission-status', key: 'marks' } as const, null
 // A headless run (claude -p, an SDK host, a helper job): no person sees a pane (metrics.tsx writes it at session start).
 const headless = atom({ plugin: 'mission-status', key: 'headless' } as const, false as boolean)
 
-export const EMPTY: Marks = { marks: {}, fails: 0 }
+const EMPTY: Marks = { marks: {}, fails: 0 }
 
 // ---------------------------------------------------------------- pure parts
 
 // One short line per tool call: the tool, what it worked on, and how it ended. A Bash result gives its last line
 // only (a test count, an exit message); any other result shows as ok or error, so no file text is ever kept.
-export function toolCalls(rows: readonly SessionMessage[]): { lines: string[]; lastId: string } {
+function toolCalls(rows: readonly SessionMessage[]): { lines: string[]; lastId: string } {
   const lines: string[] = []
   let lastId = ''
   for (const row of rows) {
@@ -49,7 +49,7 @@ export function toolCalls(rows: readonly SessionMessage[]): { lines: string[]; l
   return { lines: lines.slice(-LINES), lastId }
 }
 
-export function callLine(tool: string, input: Record<string, unknown>): string | null {
+function callLine(tool: string, input: Record<string, unknown>): string | null {
   const s = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '')
   const base = (p: string) => p.split('/').filter(Boolean).pop() ?? p
   if (tool === UPDATE_TOOL || tool.startsWith('mcp__ccd_') || tool === 'ToolSearch') return null
@@ -68,26 +68,26 @@ const flat = (t: string) => t.replace(/\s+/g, ' ').slice(0, 200)
 
 // The agent's items the machine shows open: the only items a mark can change. The merge puts task-list steps among the
 // agent's items, so a step is known by its task: id (an agent item may not take that id space), not by its place.
-export type Open = { id: string; name: string; status: ItemStatus }
+type Open = { id: string; name: string; status: ItemStatus }
 export function openItems(items: Item[]): Open[] {
   return items
     .filter(x => x.status !== 'done' && !x.id?.startsWith('task:'))
     .map(x => ({ id: x.id ?? idOf(x.name), name: x.name, status: x.status }))
 }
 
-export const SYSTEM =
+const SYSTEM =
   'You keep a progress list current from what a coding session does. You get the open items and the newest tool ' +
   'calls, one line each, oldest first. Mark an item only when the tool calls clearly show it: done when its work is ' +
   'finished, now when its work is under way, failed when its work failed and nothing fixed it after. ' +
   'When unsure, leave it out. Answer with JSON only, no other text: {"marks":[{"id":"...","status":"done|now|failed"}]}'
 
-export function buildPrompt(open: Open[], lines: string[]): string {
+function buildPrompt(open: Open[], lines: string[]): string {
   return JSON.stringify({ openItems: open, recentToolCalls: lines })
 }
 
 // Reads the model's answer. A bad or cut reply gives null (no answer); marks that name no open item are dropped.
-export type Answer = { marks: Record<string, Exclude<ItemStatus, 'next'>> }
-export function readAnswer(text: string, open: Open[]): Answer | null {
+type Answer = { marks: Record<string, Exclude<ItemStatus, 'next'>> }
+function readAnswer(text: string, open: Open[]): Answer | null {
   const from = text.indexOf('{')
   const to = text.lastIndexOf('}')
   if (from < 0 || to <= from) return null
@@ -110,7 +110,7 @@ export function readAnswer(text: string, open: Open[]): Answer | null {
 }
 
 // What two answers in a row agree on.
-export function agreed(a: Answer, b: Answer | null): Answer {
+function agreed(a: Answer, b: Answer | null): Answer {
   const marks: Answer['marks'] = {}
   if (b !== null) for (const [id, st] of Object.entries(a.marks)) if (b.marks[id] === st) marks[id] = st
   return { marks }
@@ -143,14 +143,14 @@ const off = async ($: EngineInterface): Promise<boolean> =>
   Boolean(await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC').catch(() => undefined)) || (await read($, headless).catch(() => false))
 
 // Schedule one check after a wait; a later schedule replaces an earlier one (the debounce).
-export function schedule($: EngineInterface, ms: number): void {
+function schedule($: EngineInterface, ms: number): void {
   if (!live || stopped) return
   clock?.cancel()
   clock = $.clock.after(ms, () => void markTick($))
 }
 
 // One check: only after new main-loop tool calls (or to confirm a first answer), one at a time.
-export async function markTick($: EngineInterface): Promise<void> {
+async function markTick($: EngineInterface): Promise<void> {
   if (stopped) return
   if (busy) {
     again = true
@@ -236,7 +236,7 @@ async function start($: EngineInterface): Promise<void> {
 }
 
 // The item ids an agent update sends: its items and its patch operations.
-export function sentIds(args: Record<string, unknown>): string[] {
+function sentIds(args: Record<string, unknown>): string[] {
   const ids: string[] = []
   for (const list of [args.items, args.patch])
     if (Array.isArray(list))

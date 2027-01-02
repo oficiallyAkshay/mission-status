@@ -93,7 +93,7 @@ COMMIT="$(git -C "$ROOT" rev-parse HEAD)" || exit 2
 DIRTY="$(git -C "$ROOT" status --porcelain --untracked-files=all -- "$PLUGIN")" || refuse "cannot read the state of $PLUGIN."
 [ -z "$DIRTY" ] || refuse "the plugin folder holds changes that are not in a commit. Commit and push them, or remove them:
 $DIRTY"
-awk '{ print $1 }' <<< "$HEADS" | grep -qxF "$COMMIT" || refuse "$COMMIT is not the head of a branch on the remote. Update to the newest commit, or push this branch, then run this again."
+grep -qxF "$COMMIT" < <(awk '{ print $1 }' <<< "$HEADS") || refuse "$COMMIT is not the head of a branch on the remote. Update to the newest commit, or push this branch, then run this again."
 DEV_MODS="$TARGET" bash "$ROOT/scripts/check.sh" || refuse "scripts/check.sh failed on $COMMIT. Fix what it lists. On the first copy to a session no engine types are there yet: set CC_TYPES to the engine's claude-code.d.ts."
 
 # The commit's own files, so nothing git ignores is copied, with the stamp in before the watched folder sees them.

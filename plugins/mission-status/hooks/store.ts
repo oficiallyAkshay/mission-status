@@ -16,14 +16,14 @@ export const CLOCK_MS = 1_000 // and redraws its timers every second
 
 
 // Shape tags decline what an earlier version stored, which outlives a reload.
-export const summary = atom({ plugin: 'mission-status', key: 'summary' } as const, null as Summary, { shape: 'summary' })
-export const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Live | null, { shape: 'live' })
+const summary = atom({ plugin: 'mission-status', key: 'summary' } as const, null as Summary, { shape: 'summary' })
+const live = atom({ plugin: 'mission-status', key: 'live' } as const, null as Live | null, { shape: 'live' })
 // The pane clock: a write every tick redraws every age on the pane.
-export const now = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
+const now = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
 // The stages the person opened; null means the current stage only.
-export const open = atom({ plugin: 'mission-status', key: 'open' } as const, null as string[] | null)
+const open = atom({ plugin: 'mission-status', key: 'open' } as const, null as string[] | null)
 // The session's task list, as the app shows it, each step slotted into a stage.
-export const tasks = atom({ plugin: 'mission-status', key: 'tasks' } as const, [] as Task[])
+const tasks = atom({ plugin: 'mission-status', key: 'tasks' } as const, [] as Task[])
 // One ScheduleWakeup call: a new wakeup replaces the one before it (the loop has one), and stop clears it.
 // A tool call that starts a background job: a Bash call with run_in_background, or a Monitor. Its id is read from the
 // result ("... with ID: <id>"), and its output file when the result names one; a result with no id adds nothing.
@@ -74,21 +74,21 @@ export async function tick($: EngineInterface): Promise<void> {
 
 // A main-loop turn runs now: set at its turn.start, cleared at its turn.complete (any reason) and at session start and
 // end. Not saved, so a restore reads it closed.
-export const turnOpen = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, false as boolean)
+const turnOpen = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, false as boolean)
 // Background work still in flight at the last turn end (register.tsx writes it at each turn end).
 const background = atom({ plugin: 'mission-status', key: 'background' } as const, false as boolean)
 // The turn waits on the person: a question to them is open.
-export const waiting = atom({ plugin: 'mission-status', key: 'waiting' } as const, false as boolean)
+const waiting = atom({ plugin: 'mission-status', key: 'waiting' } as const, false as boolean)
 // The newest thing the session did that the pane saw: a main-loop tool call, a turn's start or end, a task-list change,
 // wrap-up or the agent's update. The header's age reads this, not the agent's last write alone.
-export const seenAt = atom({ plugin: 'mission-status', key: 'seenAt' } as const, 0)
+const seenAt = atom({ plugin: 'mission-status', key: 'seenAt' } as const, 0)
 export async function noteEvent($: EngineInterface): Promise<void> {
   const t = await nowOf($)
   await update($, seenAt, old => Math.max(old ?? 0, t)).catch(() => undefined)
 }
 
 // Running time per node: ms already counted, and when the node last became running (null while it is not running).
-export const runs = atom({ plugin: 'mission-status', key: 'runs' } as const, {} as Runs)
+const runs = atom({ plugin: 'mission-status', key: 'runs' } as const, {} as Runs)
 // The marker's kept marks (marker.ts writes them).
 // A headless run (claude -p, an SDK host, a helper job): no person sees a pane (metrics.tsx writes it at session start).
 const headless = atom({ plugin: 'mission-status', key: 'headless' } as const, false as boolean)
@@ -174,10 +174,10 @@ const prRefs = atom({ plugin: 'mission-status', key: 'prRefs' } as const, [] as 
 const prBranches = atom({ plugin: 'mission-status', key: 'prBranches' } as const, [] as string[])
 // The list of saved panes that earlier versions kept; the stored pane- keys replace it, so a save deletes it.
 const OLD_INDEX = 'savedPanes'
-export const SAVED_MAX = 100
+const SAVED_MAX = 100
 // The plugin store refuses a write past 4 MiB of JSON text in all: the saved panes keep to half of it, so the
 // templates, the metrics values and the onboarding always have room.
-export const SAVED_BYTES = 2 * 1024 * 1024
+const SAVED_BYTES = 2 * 1024 * 1024
 // The session archived itself: its saved pane is gone, and nothing saves it again until the person sends a message.
 const archived = atom({ plugin: 'mission-status', key: 'archived' } as const, false as boolean)
 export async function savedKey($: EngineInterface): Promise<string | null> {
@@ -187,7 +187,7 @@ export async function savedKey($: EngineInterface): Promise<string | null> {
 }
 // The last value saved, so a settle with nothing new writes nothing.
 let lastSaved = ''
-export async function savePane($: EngineInterface): Promise<void> {
+async function savePane($: EngineInterface): Promise<void> {
   // A headless run has no person to come back to its pane, and an archived session is gone from the app.
   if ((await read($, headless).catch(() => true)) || (await read($, archived).catch(() => false))) return
   const value = { summary: await read($, summary), tasks: await read($, tasks), prRefs: await read($, prRefs), prBranches: await read($, prBranches), panels: await read($, panelsAtom), at: Date.now() }
@@ -305,7 +305,7 @@ export async function settle($: EngineInterface): Promise<boolean> {
 
 // The marker runs: traffic allowed, and it has not stopped after failed calls. Where it does
 // not run, the reminders and the held turn end stay, so the agent still keeps the pane current.
-export async function markerRuns($: EngineInterface): Promise<boolean> {
+async function markerRuns($: EngineInterface): Promise<boolean> {
   try {
     if (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')) return false
     if (await read($, headless)) return false
@@ -359,7 +359,7 @@ export const FRESH0: Fresh = {
   ignored: 0,
 }
 // The triggers' record: the stale window, the reminders sent and ignored. It outlives a reload.
-export const fresh = atom({ plugin: 'mission-status', key: 'fresh' } as const, FRESH0)
+const fresh = atom({ plugin: 'mission-status', key: 'fresh' } as const, FRESH0)
 
 // The engine's clock where it answers, else the wall clock.
 export async function nowOf($: EngineInterface): Promise<number> {

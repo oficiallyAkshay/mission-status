@@ -1,0 +1,113 @@
+name: repo-checks
+
+# The repository checks that read files and run no plugin code: workflow lint and security, leaks, known security
+# holes, links, copies, unused code and shell scripts. Every step runs even when an earlier one failed, and the job
+# fails when a blocking step fails. A step named "lychee-outside" or "jscpd" only warns.
+# Each tool is pinned: an action by commit, the npm tools in package.json, shellcheck in .github/repo-checks/requirements.txt
+# and osv-scanner in .github/repo-checks/Dockerfile. Dependabot raises each of them.
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: repo-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A read-only token and no secret.
+    permissions:
+      contents: read
+      # Spillproof reads pull request metadata to report what it finds.
+      pull-requests: read
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Spillproof reads the new commits, and two steps compare the head with the base branch.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+
+      # Refuses a key, contact detail, message export, notes file, database or old history in the new commits.
+      # General rules only: the action takes no private list, so none reaches public CI.
+      - name: spillproof
+        if: ${{ !cancelled() }}
+        uses: oficiallyAkshay/spillproof@0d75456e6d075f2447c77567db00dee024f2349d # v0.3.1
+
+      # Fails only for a security hole this pull request adds: the head and the base branch are both scanned.
+      # A scan that cannot run fails the step.
+      - name: osv-scanner
+        if: ${{ !cancelled() }}
+        run: |
+          git worktree add --detach "${RUNNER_TEMP}/base" "${BASE}"
+          node scripts/osv-new.mjs . "${RUNNER_TEMP}/base"
+
+      # Links between the repository's own files, offline. The remaps in the config are for two paths the files
+      # are served under.
+      - name: lychee
+        if: ${{ !cancelled() }}
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: >-
+            --config .github/repo-checks/lychee-offline.toml
+            --root-dir ${{ github.workspace }}/site
+            --exclude-path node_modules
+            './**/*.md' './**/*.html' './.github/**/*.md'
+
+      # Links to other sites. A site that is down on the day is no fault of the pull request, so this only warns.
+      - name: lychee-outside
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          fail: true
+          args: >-
+            --no-progress --max-concurrency 8 --scheme http --scheme https
+            --exclude-path node_modules
+            './**/*.md' './**/*.html' './.github/**/*.md'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: "22"
+
+      - name: install the npm tools
+        if: ${{ !cancelled() }}
+        run: npm ci --ignore-scripts
+
+      # Lists the copies in the run summary, the new ones first. It only warns.
+      - name: jscpd
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          ws="${PWD}"
+          git worktree add --detach "${RUNNER_TEMP}/base" "${BASE}" 2>/dev/null || true
+          "${ws}/node_modules/.bin/jscpd" . --output "${RUNNER_TEMP}/jscpd-head"
+          (cd "${RUNNER_TEMP}/base" && "${ws}/node_modules/.bin/jscpd" . --config "${ws}/.jscpd.json" --output "${RUNNER_TEMP}/jscpd-base")
+          node scripts/jscpd-summary.mjs "${RUNNER_TEMP}/jscpd-head/jscpd-report.json" "${RUNNER_TEMP}/jscpd-base/jscpd-report.json" >> "${GITHUB_STEP_SUMMARY}"
+
+      # Unused files, exports and dependencies. The exceptions, each with its reason, are in knip.jsonc.
+      - name: knip
+        if: ${{ !cancelled() }}
+        run: node_modules/.bin/knip
+
+      # Every tracked shell script. Warnings and errors block; the notes of the lowest level do not.
+      - name: shellcheck
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/shellcheck-env"
+          "${RUNNER_TEMP}/shellcheck-env/bin/pip" install --quiet --require-virtualenv -r .github/repo-checks/requirements.txt
+          git ls-files -z '*.sh' | xargs -0 "${RUNNER_TEMP}/shellcheck-env/bin/shellcheck" --severity=warning

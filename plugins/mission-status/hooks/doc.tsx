@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code'
 
 // A document pane: a card's link to a local Markdown file opens the file here, drawn natively with the app's
 // Markdown element. (A mod cannot open the app's own file panel; this is the nearest native view.)
-export const DOC_PANE = 'mission-status-doc'
+const DOC_PANE = 'mission-status-doc'
 const doc = atom({ plugin: 'mission-status', key: 'doc' } as const, null as { title: string; path: string } | null)
 
 // A card link names the file, and the agent writes the card: the pane opens only Markdown inside the session's
@@ -12,7 +12,7 @@ const doc = atom({ plugin: 'mission-status', key: 'doc' } as const, null as { ti
 // climbs with "..".
 export const expand = (path: string, home: string): string => (path.startsWith('~/') ? `${home}${path.slice(1)}` : path)
 
-export function isOpenable(path: string, cwd: string, home: string): boolean {
+function isOpenable(path: string, cwd: string, home: string): boolean {
   if (!/\.(md|markdown)$/i.test(path) || path.split('/').includes('..')) return false
   const full = expand(path, home)
   const roots = [cwd, `${home}/.claude`, '/tmp', '/private/tmp'].filter(r => r !== '').map(r => r.replace(/\/+$/, ''))

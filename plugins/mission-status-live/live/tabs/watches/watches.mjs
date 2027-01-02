@@ -26,7 +26,7 @@ function hit(j, text, at) {
 }
 
 // One chunk of a job's output applied to it. Only whole lines count; `used` is how many bytes were read.
-export function applyOutput(job, text, at) {
+function applyOutput(job, text, at) {
   const end = text.lastIndexOf('\n')
   if (end < 0) return { job, used: 0 }
   let j = { ...job, values: [...job.values] }
@@ -51,7 +51,7 @@ export function applyOutput(job, text, at) {
 }
 
 // ── C: task notifications name a job: a final status ends it, any other is one hit ──
-export function applyNotifications(jobs, text, at) {
+function applyNotifications(jobs, text, at) {
   const blocks = String(text).match(/<task-notification>[\s\S]*?<\/task-notification>/g) ?? []
   let out = jobs
   for (const b of blocks) {
@@ -87,7 +87,7 @@ export function jobName(command, kind) {
 // A job is a watch only when it waits for something: a Monitor, a job that printed the protocol, or a shell whose
 // command waits (a sleep or until loop, a --watch flag, gh run watch, tail -f). A job that only feeds panels is not.
 const WAITS = /\b(until|while)\b[\s\S]*\bdo\b|\bsleep\s+\d|--watch\b|\bgh\s+run\s+watch\b|\btail\s+-[A-Za-z]*[fF]|(^|[;&|]\s*)watch(\s|$)/
-export const isWatchJob = j => j.kind === 'helper' || j.kind === 'wakeup' || j.kind === 'agent' || j.shape != null || j.hits > 0 || j.values.length > 0 || j.progress != null ||
+const isWatchJob = j => j.kind === 'helper' || j.kind === 'wakeup' || j.kind === 'agent' || j.shape != null || j.hits > 0 || j.values.length > 0 || j.progress != null ||
   (!j.feeds && (j.kind === 'monitor' || WAITS.test(j.command ?? '')))
 
 // ── Events ──
@@ -98,8 +98,8 @@ const job = (id, fields) => ({
 })
 
 // The job id and output file a start call answered with.
-export const taskOf = text => /(?:backgroundTaskId|task_?id|shell_?id|with ID)["':\s]+([A-Za-z0-9_-]{3,})/i.exec(text)?.[1] ?? null
-export const outputOf = text => /Output is being written to:\s*([^\s"\\]+)/.exec(text)?.[1]?.replace(/[.,;]+$/, '') ?? null
+const taskOf = text => /(?:backgroundTaskId|task_?id|shell_?id|with ID)["':\s]+([A-Za-z0-9_-]{3,})/i.exec(text)?.[1] ?? null
+const outputOf = text => /Output is being written to:\s*([^\s"\\]+)/.exec(text)?.[1]?.replace(/[.,;]+$/, '') ?? null
 
 function foldJobs(jobs, e) {
   const i = e.input && typeof e.input === 'object' ? e.input : {}
@@ -153,7 +153,7 @@ function foldJobs(jobs, e) {
 
 // ── What the tab draws ──
 
-export function spark(values) {
+function spark(values) {
   const v = values.slice(-16)
   if (v.length < 2) return ''
   const lo = Math.min(...v)
@@ -161,7 +161,7 @@ export function spark(values) {
   return v.map(x => '▁▂▃▄▅▆▇█'[hi === lo ? 3 : Math.round(((x - lo) / (hi - lo)) * 7)]).join('')
 }
 
-export function trendWord(values) {
+function trendWord(values) {
   const v = values.slice(-16)
   if (v.length < 2) return ''
   const d = v.at(-1) - v[0]
@@ -184,7 +184,7 @@ function lineOf(j, now) {
 
 // Every watch: the running ones in the order each started, then the newest ENDED_KEEP ended ones. A helper shows
 // while it runs; a wakeup that came due is ended.
-export function watchRowsOf(jobs, now) {
+function watchRowsOf(jobs, now) {
   const rows = Object.values(jobs)
     .filter(j => isWatchJob(j) && !(j.kind === 'helper' && j.endedAt != null))
     .map(j => (j.kind === 'wakeup' && j.endedAt == null && j.due <= now ? { ...j, endedAt: j.due, outcome: 'done' } : j))
@@ -200,7 +200,7 @@ export function watchRowsOf(jobs, now) {
 }
 
 // The jobs and watches with a new jobs record; the tab's note says when there is none, or how many run.
-export function withJobs(view, jobs, now) {
+function withJobs(view, jobs, now) {
   const watches = watchRowsOf(jobs, now)
   const all = Object.values(watches)
   const running = all.filter(w => w.status === 'running').length

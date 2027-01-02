@@ -1,4 +1,4 @@
-# Weekly, grouped updates for the pinned GitHub Actions, each release at least seven days old.
+# Weekly, grouped updates for the pinned GitHub Actions and the pinned tools of the repo-checks workflow, each release at least seven days old.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -10,3 +10,24 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      tools:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /.github/repo-checks
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker
+    directory: /.github/repo-checks
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

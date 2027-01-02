@@ -1,0 +1,9 @@
+{
+  "name": "mission-status-repo-checks",
+  "private": true,
+  "description": "Pins the tools of the repo-checks workflow. Nothing here ships.",
+  "devDependencies": {
+    "jscpd": "4.3.0",
+    "knip": "5.88.1"
+  }
+}

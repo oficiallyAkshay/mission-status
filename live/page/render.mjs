@@ -41,7 +41,7 @@ export function createRuntime(registry) {
 const unescape = t => t.replaceAll('~1', '/').replaceAll('~0', '~')
 const tokens = p => (p === '' || p === '/' ? [] : p.replace(/^\//, '').split('/').map(unescape))
 
-export function getAt(root, scope, path) {
+function getAt(root, scope, path) {
   let v = path.startsWith('/') ? root : scope
   for (const t of tokens(path)) {
     if (v == null || typeof v !== 'object') return undefined
@@ -50,7 +50,7 @@ export function getAt(root, scope, path) {
   return v
 }
 
-export function setAt(root, path, value) {
+function setAt(root, path, value) {
   const ts = tokens(path)
   if (ts.length === 0) return value ?? {}
   const out = Array.isArray(root) ? [...root] : { ...(root ?? {}) }

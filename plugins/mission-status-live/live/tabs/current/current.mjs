@@ -16,7 +16,7 @@ export const COMPONENTS = [
 ]
 
 const CLOSED = new Set(['done', 'ruled-out'])
-export const isOpen = o => !CLOSED.has(o?.status)
+const isOpen = o => !CLOSED.has(o?.status)
 
 // The most entries /closed keeps: the newest.
 export const CLOSED_KEEP = 200

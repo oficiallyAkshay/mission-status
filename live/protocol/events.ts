@@ -44,7 +44,7 @@ export interface NormalizedEvent {
 
 // What each other app's hooks give (live/adapters/<app>/map.mjs, from the app's own hook reference) and lack.
 // `verified` turns true only after one real session of the app fed the service and opened the view.
-export interface Coverage {
+interface Coverage {
   verified: boolean
   gives: EventKind[]
   lacks: EventKind[]

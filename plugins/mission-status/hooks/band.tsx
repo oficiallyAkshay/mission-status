@@ -26,9 +26,9 @@ const turnOpen = atom({ plugin: 'mission-status', key: 'turnOpen' } as const, fa
 const now = atom({ plugin: 'mission-status', key: 'now' } as const, 0)
 
 // Below this many cells the meter goes and the name, the count and the ETA stay.
-export const METER_MIN_COLUMNS = 56
+const METER_MIN_COLUMNS = 56
 // Below this many cells the widgets stack one to a line and a table turns into short blocks, one per row.
-export const NARROW_COLUMNS = 60
+const NARROW_COLUMNS = 60
 // The widgets draw at most this many lines under the goals, the blank lines included.
 export const ROW_MAX_LINES = 14
 const METER_COLUMNS = 11
@@ -45,7 +45,7 @@ const dayOf = (at: number) => new Date(at).toDateString()
 const weekday = (at: number) => new Date(at).toLocaleDateString([], { weekday: 'short' })
 
 // The words of one goal's line, kept apart from the drawing so a test reads them as a person does.
-export type GoalLine = { name: string; about: string | null; count: string; eta: string; state: 'open' | 'done' | 'unknown'; done: number; of: number | null; active: boolean }
+type GoalLine = { name: string; about: string | null; count: string; eta: string; state: 'open' | 'done' | 'unknown'; done: number; of: number | null; active: boolean }
 export function goalLineOf(g: Goal, at: number): GoalLine {
   const done = g.of === null ? 0 : g.of - g.left
   const active = g.active === true
@@ -61,7 +61,7 @@ export function goalLineOf(g: Goal, at: number): GoalLine {
 
 // The Dashboard widgets the row draws under the goals, in the order they came: a counter and a status board are small
 // and go two to a line; a progress widget and a table take a line of their own, the full width.
-export const ROW_KINDS: readonly Panel['kind'][] = ['counter', 'progress', 'board', 'table']
+const ROW_KINDS: readonly Panel['kind'][] = ['counter', 'progress', 'board', 'table']
 export function rowWidgetLines(panels: readonly Panel[], narrow = false): Panel[][] {
   const lines: Panel[][] = []
   for (const p of panels) {
@@ -75,7 +75,7 @@ export function rowWidgetLines(panels: readonly Panel[], narrow = false): Panel[
 }
 
 // A table at a narrow width: one block per row, its name over each column named beside its figure, so no figure goes.
-export function tableBlocks(p: Panel): { name: string; text: string; strong: boolean }[] {
+function tableBlocks(p: Panel): { name: string; text: string; strong: boolean }[] {
   const columns = p.columns ?? []
   const derived = p.derived ?? null
   const { rows, total } = tableLines(p)
@@ -89,7 +89,7 @@ export function tableBlocks(p: Panel): { name: string; text: string; strong: boo
 }
 
 // The one line a collapsed widget keeps beside its title.
-export function widgetSummary(p: Panel): string {
+function widgetSummary(p: Panel): string {
   if (p.kind === 'counter') {
     const w = counterWords(p)
     return w.change === null ? w.value : `${w.value} · ${w.change}`
@@ -114,7 +114,7 @@ export function widgetHeight(p: Panel, columns: number): number {
   return 1 + tableBlocks(p).reduce((n, x) => n + 1 + Math.max(1, Math.ceil(x.text.length / room)), 0)
 }
 
-export type WidgetGroup = { panels: Panel[]; collapsed: boolean; height: number }
+type WidgetGroup = { panels: Panel[]; collapsed: boolean; height: number }
 // The lines the widget block draws: a blank line above it, a collapsed widget one line, a whole widget its height, and a
 // blank line after each whole widget that has another below it.
 export function planHeight(lines: readonly WidgetGroup[]): number {
@@ -239,7 +239,7 @@ async function startAger($: EngineInterface): Promise<void> {
 }
 
 // A reload or a new start: the ager comes back for a row that still has goals.
-export async function resumeAger($: EngineInterface): Promise<void> {
+async function resumeAger($: EngineInterface): Promise<void> {
   ager?.cancel()
   ager = null
   await startAger($)
@@ -253,7 +253,7 @@ export const GOALS_RULE =
   'mcp__mission-status__goals. Send every goal each time a count moves: name, about (one short sentence on what it ' +
   'delivers), left, of, and active on the goal the work is on now. Send no ETA: the row works it out. Send [] when the ' +
   'work is done. A short answer with nothing to count needs no row.'
-export const GOALS_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = {
+const GOALS_SCHEMA: Parameters<EngineInterface['tool']['register']>[0] = {
   name: 'goals',
   description:
     'The goal row above the chat box: the goals of this session, one line each, the items left of a total. Send the ' +

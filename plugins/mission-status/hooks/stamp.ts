@@ -4,7 +4,7 @@ import { readInstall } from './update'
 
 // The build stamp of a development copy. Empty here and in every release; scripts/sync-dev.sh fills it in the copied file.
 // Code that carries its own stamp cannot claim a build that did not load.
-export const COMMIT: string = ''
+const COMMIT: string = ''
 
 // Test seam: nothing writes it; a test answers its read to stand for a stamped copy (the test loads no copied files).
 const testCommit = atom({ plugin: 'mission-status', key: 'testCommit' } as const, null as string | null)

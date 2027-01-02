@@ -1,0 +1,11 @@
+# Links between this repository's own files, checked offline. Links to other sites run in a second step that only warns.
+offline = true
+include_fragments = "anchor-only"
+no_progress = true
+# The live service serves live/catalog/ under the page's catalog/ path, and the site is published under /mission-status/.
+# The remaps tell lychee where each file really is.
+remap = [
+  "file://(.*)/live/page/catalog/ file://$1/live/catalog/",
+  "file://(.*)/site/mission-status/?$ file://$1/site/index.html",
+  "file://(.*)/site/mission-status/ file://$1/site/",
+]

@@ -18,30 +18,19 @@ env:
   CLAUDE_CODE_VERSION: 2.1.326
 
 jobs:
-  # Everything that reads the tree without running the plugin: workflow lint,
-  # workflow security, hash pins, leaks in the new commits (Spillproof), and the
-  # plugin version.
+  # Everything that reads the tree without running the plugin: hash pins, the
+  # copies that must match their source, and the plugin version. The workflow
+  # lint and security, and the leak screen, run in repo-checks.yml.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      # Spillproof reads pull request metadata to report what it finds.
-      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Spillproof reads the new commits, not only the working tree.
           fetch-depth: 0
           persist-credentials: false
-
-      - name: lint workflows
-        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
-
-      - name: audit workflows
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          advanced-security: false
 
       # Every `uses:` must be a full commit SHA that matches its version
       # comment. fix: "false" only checks; it never rewrites a workflow.
@@ -80,12 +69,6 @@ jobs:
       # test legs and the engine version follow docs/engine.md.
       - name: repository tests
         run: node --test tests/site.test.mjs tests/docs.test.mjs tests/one-copy.test.mjs tests/ci.test.mjs
-
-      # Refuses a key, contact detail, message export, notes file, database or old
-      # history in the new commits of a pull request or push. General rules only:
-      # it takes no private list, hash or settings file. It adds no job.
-      - name: spillproof
-        uses: oficiallyAkshay/spillproof@0d75456e6d075f2447c77567db00dee024f2349d # v0.3.1
 
       # A pull request that changes a plugin outside its tests must raise that
       # plugin's version: it is a release. Every folder under plugins/ is

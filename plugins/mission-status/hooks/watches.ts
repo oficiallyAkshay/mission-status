@@ -8,7 +8,7 @@ import { PANEL_BYTES } from './panels'
 
 // A watch that ends stays in the strip, marked complete or failed with its end time; the newest this many ended
 // watches are kept, so a long session's strip stays short.
-export const ENDED_KEEP = 8
+const ENDED_KEEP = 8
 
 // ---- A: the output-line protocol ----
 // A job may print, one per line, with an optional "[time] " prefix:
@@ -18,9 +18,9 @@ export const ENDED_KEEP = 8
 //   PROGRESS: <text>                    how far it is ("4 of 6 checks")
 //   DONE: <text>                        the watch found what it waited for and ends
 //   PANEL: <JSON object>                one Dashboard panel entry, with the update tool's panels fields
-export const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
+const LINE = /^\s*(?:\[[^\]]*\]\s*)?(WATCH|HIT|VALUE|PROGRESS|DONE|PANEL):\s*(.*)$/
 
-export const SHAPES: readonly WatchShape[] = ['until', 'stream', 'trend']
+const SHAPES: readonly WatchShape[] = ['until', 'stream', 'trend']
 
 // One chunk of a job's output applied to it. Only whole lines count: a chunk that ends mid-line keeps that part for
 // the next read, so the returned `used` is how many characters of `text` were read. panels: the panel entries it printed,

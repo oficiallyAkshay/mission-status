@@ -28,7 +28,7 @@ export function agoOf(ms: number): string {
 }
 
 // With no update from the agent for this long, the header shows the age in amber.
-export const STALE_MS = 15 * 60_000
+const STALE_MS = 15 * 60_000
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 type Derived = NonNullable<Awaited<ReturnType<typeof deriveNow>>>
@@ -47,7 +47,7 @@ export type Region = {
 }
 
 // What the header shows: the title, the ticket, the goal and the notices.
-export type HeaderState = {
+type HeaderState = {
   s: Derived['s']
   turnOpen: boolean
   // A question to the person is open.
@@ -144,7 +144,7 @@ export function needsLine(r: Pick<Region, 'Box' | 'Text' | 'Button'>, needs: rea
 }
 
 // What the PRs tab shows: the session's pull requests and how fresh GitHub's read is.
-export type PrsState = {
+type PrsState = {
   sessionPrs: PrRecord[]
   prTabs: Record<string, string>
   prsStale: boolean
@@ -351,7 +351,7 @@ export type StageState = {
 
 // Each stage is a Card (blocks.tsx): a header Row with its badge, name, time and open control, then its links,
 // items and wait. The running stage's card carries the accent border; helpers show in the Watching strip.
-export function stageCard(r: Region, c: StageState, name: string, k: number) {
+function stageCard(r: Region, c: StageState, name: string, k: number) {
   const { Box, Text, B, svg, linkRow } = r
   const { s, machine, allItems, opened, t, stageState, stageTimeText, badgeFor, needsWord, toggle, itemCards, isRoot } = c
   // The machine's word on the stage: running (a spinner and its timer), open, done or next.
@@ -401,7 +401,7 @@ export function stageCard(r: Region, c: StageState, name: string, k: number) {
 // badge, name and time sit exactly where an open card's do. Its met gates sit in the meta column, before the time.
 // The line between stages runs through the row itself: it fills the badge column above and below the badge, and
 // the space after the row sits inside it, so the line never breaks between folded stages.
-export function foldedCard(r: Region, c: StageState, name: string, k: number, gates: string[], hasMore: boolean, isLast: boolean) {
+function foldedCard(r: Region, c: StageState, name: string, k: number, gates: string[], hasMore: boolean, isLast: boolean) {
   const { Text, B, svg } = r
   const { machine, stageTimeText, toggle } = c
   // A skipped stage (passed, with no items) folds the same way, in grey: a hollow ring and the word, never a tick.
@@ -433,7 +433,7 @@ export function foldedCard(r: Region, c: StageState, name: string, k: number, ga
 // Watching: background work that waits for something, only on the Watches tab, so the Progress tab holds only the
 // work. Each watch is its own card (the accent border while it runs): its badge, name, shape and time, then what it
 // found. A watch that ends stays, marked complete or failed, until the person removes it.
-export const sectionHead = (r: Region, key: string, title: string, count: string | null, action?: { label: string; onPress: () => void }) => {
+const sectionHead = (r: Region, key: string, title: string, count: string | null, action?: { label: string; onPress: () => void }) => {
   const { Box, Text, B, Button } = r
   return (
     <Box key={`head-${key}`} width="100%" flexDirection="row" alignItems="center" gap={1}>

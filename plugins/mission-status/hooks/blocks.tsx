@@ -12,11 +12,11 @@ const FILL = 'rgba(128, 128, 128, 0.16)'
 // control column (+ or −). The spacing lives here and nowhere else.
 
 // The badge column, in cells. A child item indents by the badge column plus its gap.
-export const BADGE = 2
+const BADGE = 2
 // The control column (+ or −), in cells.
 export const CHEV = 3
 // The gap between a row's columns, in cells.
-export const GAP = 1
+const GAP = 1
 // How far a child starts in from its parent's name: the badge column and its gap.
 export const INDENT = BADGE + GAP
 // The space between sibling items, and between an item's last line and its children.
@@ -25,7 +25,7 @@ export const SPACE = 'xs' as const
 // Text styles. Subtext reads on dark and light pages (the app's own secondary colour); a note is one step smaller in
 // a mid grey; accent text uses the app's purple theme key.
 export const SUBTEXT = 'inactive'
-export const NOTE = 'rgba(128, 128, 128, 0.75)'
+const NOTE = 'rgba(128, 128, 128, 0.75)'
 export const ACCENT_TEXT = 'merged'
 
 // A duration reads as one, never like a clock time: 12s, 3m 54s, 1h 02m. A clock time always carries AM or PM.
@@ -46,7 +46,7 @@ const CHIP = {
   quiet: { bg: FILL, ink: undefined },
   link: { bg: 'rgba(139, 124, 246, 0.18)', ink: ACCENT_TEXT },
 } as const
-export type ChipTone = keyof typeof CHIP
+type ChipTone = keyof typeof CHIP
 
 // The desktop draws a border as a hairline, not a cell: a flat card pads exactly as a bordered one does, so its rows
 // line up with a bordered card's rows, and it adds no line above or below.
@@ -58,7 +58,7 @@ type Els = {
   Link: ElementConstructor<any>
 }
 // Draws one picture: source, description, height, key, width (pixels). Null on a surface with no pictures.
-export type Draw = (source: string, alt: string, height: number, key?: string, width?: number) => RenderChildren
+type Draw = (source: string, alt: string, height: number, key?: string, width?: number) => RenderChildren
 
 export function blocks(els: Els, draw: Draw) {
   const { Box, Text, Button, Link } = els

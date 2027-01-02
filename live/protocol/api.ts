@@ -11,7 +11,7 @@ export const STATE_DIR_NAME = 'mission-status-live'
 
 // GET /.well-known/mission-status → Signature. The only route without a token. Any other answer means the port
 // belongs to someone else: skip it. The service stops only the pid it wrote.
-export interface Signature {
+interface Signature {
   name: 'mission-status-live'
   version: string
   pid: number
@@ -32,7 +32,7 @@ export interface Signature {
 // POST /v1/open/:session        → { url } with a fresh key, for the adapter.
 // POST /v1/shutdown             stops this service only.
 
-export interface SessionInfo {
+interface SessionInfo {
   app: string
   session: string
   title: string | null

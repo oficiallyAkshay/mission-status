@@ -1,0 +1,32 @@
+{
+  // Knip reads the whole tree for files, exports and dependencies nothing uses.
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "plugins/*/hooks/register.tsx",
+    "plugins/*/tests/*.{ts,tsx}",
+    "live/**/*.test.mjs",
+    "tests/*.test.mjs",
+    "scripts/*.mjs",
+    // False alarms below: each file is reached by a path no import shows.
+    // The engine loads a shader module by the path in <Shader module="./shader.ts">.
+    "plugins/mission-status/hooks/shader.ts",
+    // The page's HTML loads shell.mjs and site.js with a script tag, and the live service serves shell.mjs by name.
+    "live/page/shell.mjs",
+    "site/site.js",
+    // A test starts each fixture as its own process.
+    "live/**/fixtures/*.mjs"
+  ],
+  "project": ["**/*.{js,mjs,ts,tsx}"],
+  "ignore": [
+    // site/vendor/bars.js is built from the plugin's hooks by site/build.mjs, and the page loads it by name.
+    "site/vendor/bars.js",
+    // A copy of live/, made by live/service/vendor.mjs. The original is checked.
+    "plugins/mission-status-live/live/**",
+    // The engine supplies these modules, and the test leg runs without them as packages.
+    "plugins/mission-status-live/hooks/register.tsx"
+  ],
+  // The workflow runs jscpd by name; it is pinned here so Dependabot can raise it.
+  "ignoreDependencies": ["claude-code", "jscpd"],
+  // The page imports ./catalog/index.mjs from a path the live service serves, not from the folder it sits in.
+  "ignoreUnresolved": ["^\\./catalog/index\\.mjs$"]
+}

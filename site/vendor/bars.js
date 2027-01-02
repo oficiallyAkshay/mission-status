@@ -213,9 +213,7 @@ function liveWordSvg(text) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${liveWordWidth(text)}" height="${LIVE_H}"><style>${style}</style><text class="${id}t" x="0" y="12.5">${esc(text)}</text></svg>`;
 }
 export {
-  DARK_PAGE,
   GOAL_METER_W,
-  GOAL_SEGMENTS,
   LIGHT,
   LIVE_H,
   badgeSvg,
@@ -229,7 +227,6 @@ export {
   liveWordSvg,
   liveWordWidth,
   needsBadgeSvg,
-  phaseBegin,
   prIconSvg,
   pulseWidth,
   stepPulseSvg,
